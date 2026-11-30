@@ -77,16 +77,13 @@ except Exception as e:
 
 
 def _update_scales_on_disk(zarr_path: str, scales: list) -> None:
-    """Pixel sizes and units ([{axis, value, unit}, ...]) written into the store: one
-    ome_zarr_pyramid update_metadata call (every level keeps its factor; nothing else
-    is rewritten)."""
-    from ome_zarr_pyramid import IO
-    from eubi_bridge.core.output_store import _ozp_target_args
+    """Pixel sizes and units ([{axis, value, unit}, ...]) written into the store as every
+    metadata update is (metadata_path.write_metadata: every level keeps its factor, the
+    same checks, the OME-XML written again)."""
+    from eubi_bridge.conversion.metadata_path import write_metadata
     scale_kwargs = {s['axis']: s['value'] for s in scales}
     unit_kwargs = {s['axis']: s['unit'] for s in scales if s.get('unit')}
-    target, storage_options = _ozp_target_args(zarr_path)
-    IO().update_metadata(target, scales=scale_kwargs, units=unit_kwargs or None,
-                         storage_options=storage_options)
+    write_metadata(zarr_path, scales=scale_kwargs, units=unit_kwargs or None)
 
 
 def _is_remote_path(path: str) -> bool:

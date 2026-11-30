@@ -17,7 +17,9 @@ import json
 import sys
 from pathlib import Path
 
-from eubi_bridge.core.config_models import parse_scale, series_ui, series_ui_pairs
+from eubi_bridge.core.config_models import (form_scale_overrides, form_window_name,
+                                            form_window_setting, series_ui, series_ui_pairs)
+from eubi_bridge.core.units import FORM_DEFAULT_UNITS
 
 
 # ---------------------------------------------------------------------------
@@ -162,10 +164,9 @@ def _config_to_react(cfg: dict) -> dict:
             # only so a config written before the move still populates the form.
             "metadataReader":         meta.get("metadata_reader", conv.get("metadata_reader", "micro")),
             # the conversion's names -> the form's ('auto' came back as 'from_array')
-            "channelIntensityLimits": {"from_dtype": "from_datatype", "from_array": "from_array",
-                                       "auto": "auto"}.get(
+            "channelIntensityLimits": form_window_name(
                 meta.get("channel_intensity_limits",
-                         conv.get("channel_intensity_limits", "from_dtype")), "from_datatype"),
+                         conv.get("channel_intensity_limits", "from_dtype"))),
             # Per-channel colour overrides, "idx,RRGGBB;..." as the CLI takes
             # them.  Empty means every channel keeps its source colour or gets
             # an automatic one.
@@ -184,9 +185,7 @@ def _config_to_react(cfg: dict) -> dict:
                 for axis in ("time", "z", "y", "x")
             },
             **{
-                f"unit{axis.capitalize()}": (
-                    meta.get(f"{axis}_unit")
-                    or ("second" if axis == "time" else "micrometer"))
+                f"unit{axis.capitalize()}": meta.get(f"{axis}_unit") or FORM_DEFAULT_UNITS[axis]
                 for axis in ("time", "z", "y", "x")
             },
         },
@@ -231,9 +230,7 @@ def _react_to_config(data: dict) -> dict:
 
     n_layers = None if down_d.get("autoDetectLayers", True) else down_d.get("numLayers", 4)
 
-    ci_limits = {"from_datatype": "from_dtype", "from_dtype": "from_dtype",
-                 "from_array": "from_array", "auto": "auto"}.get(
-        meta_d.get("channelIntensityLimits", "from_datatype"), "from_dtype")
+    ci_limits = form_window_setting(meta_d)
 
     return {
         "cluster": {
@@ -331,20 +328,12 @@ def _react_to_config(data: dict) -> dict:
             "channel_colors":           meta_d.get("channelColors", "") or "",
             "channel_labels":           meta_d.get("channelLabels", "") or "",
             # Physical overrides only count when the form's toggle is on; blank
-            # or unticked means "keep what the source file says".
-            **{
-                f"{axis}_scale": (
-                    parse_scale(meta_d.get(f"scale{axis.capitalize()}"),
-                                f"{axis.capitalize()} scale")
-                    if meta_d.get("overridePhysicalScale", False) else None)
-                for axis in ("time", "z", "y", "x")
-            },
-            **{
-                f"{axis}_unit": (
-                    meta_d.get(f"unit{axis.capitalize()}") or None
-                    if meta_d.get("overridePhysicalScale", False) else None)
-                for axis in ("time", "z", "y", "x")
-            },
+            # or unticked means "keep what the source file says". The same rule as a
+            # run from the form (form_scale_overrides): a size takes its unit, a
+            # default unit beside a blank size is not saved (issue #82).
+            **{f"{axis}_{kind}": None for axis in ("time", "z", "y", "x")
+               for kind in ("scale", "unit")},
+            **form_scale_overrides(meta_d),
         },
         "concatenation": {
             "concatenation_axes": concat_d.get("concatenationAxes") or None,

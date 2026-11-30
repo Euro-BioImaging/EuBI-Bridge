@@ -37,7 +37,8 @@ except ImportError as _qt_error:  # pragma: no cover - headless environment
     def pyqtSignal(*_args, **_kwargs):  # type: ignore[no-redef]
         return None
 
-from eubi_bridge.core.config_models import parse_scale, series_ui
+from eubi_bridge.core.config_models import (form_scale_overrides, form_window_setting,
+                                            parse_scale, series_ui)
 from eubi_bridge.qt_gui.workers._conv_subprocess import (
     _conversion_subprocess,
     _kill_process_tree,
@@ -297,10 +298,8 @@ def _build_kwargs(config: dict) -> dict:
         "x_range":                  _parse_range(conv_config.get("dimRangeX", "")),
         "overwrite":                conv_config.get("overwrite", False),
         "override_channel_names":   conv_config.get("overrideChannelNames", False),
-        # the form's names -> the conversion's ('auto' was mapped to 'from_array')
-        "channel_intensity_limits": {"from_datatype": "from_dtype", "from_dtype": "from_dtype",
-                                     "from_array": "from_array", "auto": "auto"}.get(
-            meta_config.get("channelIntensityLimits", "from_datatype"), "from_dtype"),
+        # the form's names -> the conversion's (one table with the saved config)
+        "channel_intensity_limits": form_window_setting(meta_config),
         "metadata_reader":          meta_config.get("metadataReader", "micro"),
         # "idx,RRGGBB;..." as the CLI expects; empty means every channel is
         # coloured automatically.
@@ -343,18 +342,10 @@ def _build_kwargs(config: dict) -> dict:
                        ("x_tag", "xTag")):
         kwargs[_key] = concat_config.get(_src) or None
 
-    if meta_config.get("overridePhysicalScale", False):
-        for ax in ("time", "z", "y", "x"):
-            key  = f"scale{ax.capitalize()}"
-            ukey = f"unit{ax.capitalize()}"
-            # a value that is not a plain number raises: dropping it while still
-            # applying the unit wrote e.g. "1.0 minute" for "30 min" (0.1.3)
-            scale = parse_scale(meta_config.get(key), f"{ax.capitalize()} scale")
-            if scale is not None:
-                kwargs[f"{ax}_scale"] = scale
-            unit_default = "second" if ax == "time" else "micrometer"
-            if meta_config.get(ukey, "") and meta_config[ukey] != unit_default:
-                kwargs[f"{ax}_unit"] = meta_config[ukey]
+    # a value that is not a plain number raises: dropping it while still applying the
+    # unit wrote e.g. "1.0 minute" for "30 min" (0.1.3); a size takes the unit shown
+    # beside it, the default one too (issue #82)
+    kwargs.update(form_scale_overrides(meta_config))
 
     return kwargs
 
