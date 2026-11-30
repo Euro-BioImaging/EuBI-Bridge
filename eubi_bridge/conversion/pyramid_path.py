@@ -29,6 +29,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from eubi_bridge.core.config_models import CHANNEL_WINDOWS
 from eubi_bridge.core.output_store import (remove_partial_store, store_bytes,
                                            strip_output_suffix, with_output_suffix)
 from eubi_bridge.utils.errors import InputError
@@ -121,8 +122,9 @@ PLATE_INDICES = {"plate", "acquisition", "well", "field"}
 PLATE_BACKENDS = {"harmony", "cv7000", "metaxpress", "incell",
                   # micro-reader 0.3.0
                   "flex", "columbus", "scanr", "cellomics", "jdce"}
-#: eubi-bridge's channel_intensity_limits -> ozp's write_pyramid(windows=...)
-WINDOWS = {"from_dtype": "dtype", "from_array": "data", "auto": "auto"}
+#: eubi-bridge's channel_intensity_limits -> ozp's write_pyramid(windows=...); one table
+#: with metadata updates (config_models.CHANNEL_WINDOWS)
+WINDOWS = CHANNEL_WINDOWS
 #: the multiscale name of an output with no image name of its own (a joined set)
 NAME = "Series 0"
 

@@ -4,6 +4,8 @@
   ONE ``ome_zarr_pyramid.IO().update_metadata`` call: the store is read by ozp, its
   scales, units, channels and windows edited, and only the metadata (and the OME-XML)
   written back. No Java VM, so the updates run on threads.
+- ``write_metadata``: that call, the one writer of a stored image's metadata (the GUI's
+  Inspect page and plane server write through it too).
 - ``read_metadata``: ``show_pixel_meta`` for a file, as the conversion would write it:
   the file opened like a conversion opens it (micro-reader, else the older readers;
   ``pyramid_path._open_input``) and the image turned into a ``Pyramid`` by
@@ -24,13 +26,15 @@ import os
 from types import SimpleNamespace
 from typing import Optional
 
+from eubi_bridge.core.config_models import CHANNEL_WINDOWS
 from eubi_bridge.utils.errors import InputError
 from eubi_bridge.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-#: an update's channel_intensity_limits -> ozp's update_metadata(windows=...)
-UPDATE_WINDOWS = {"keep": "keep", "from_dtype": "dtype", "from_array": "data", "auto": "auto"}
+#: an update's channel_intensity_limits -> ozp's update_metadata(windows=...): a
+#: conversion's (config_models.CHANNEL_WINDOWS), and "keep"
+UPDATE_WINDOWS = {"keep": "keep", **CHANNEL_WINDOWS}
 #: the scale / unit options of an update, per axis
 _SCALES = {"t": "time_scale", "c": "channel_scale", "z": "z_scale", "y": "y_scale",
            "x": "x_scale"}
@@ -39,16 +43,9 @@ _UNITS = {"t": "time_unit", "z": "z_unit", "y": "y_unit", "x": "x_unit"}
 
 # -- updates ---------------------------------------------------------------------------
 
-def update_store(input_path: str, kwargs: dict):
-    """Edit one OME-Zarr's metadata in place (see the module docstring); the pixels are
-    never touched, so conversion settings that change them (squeeze, crop, dtype) do
-    not apply. A plate: every field, the last one's Pyramid returned. Returns the updated
-    Pyramid."""
-    from ome_zarr_pyramid import IO
-
-    from eubi_bridge.conversion.pyramid_path import channel_overrides, ome_xml, unit_spelled
-    from eubi_bridge.core.config_models import MetadataUpdateConfig
-    from eubi_bridge.core.output_store import _ozp_target_args
+def _check_updatable(input_path) -> None:
+    """Refuse what cannot be edited in place: a zipped OME-Zarr, a path that is no
+    OME-Zarr, an NGFF RFC 8 store."""
     from eubi_bridge.core.output_store import is_zip_output
     from eubi_bridge.utils.path_utils import is_zarr_group
 
@@ -63,6 +60,62 @@ def update_store(input_path: str, kwargs: dict):
         raise InputError(f"{os.path.basename(str(input_path))} is an NGFF RFC 8 store: its "
                          f"metadata cannot be updated yet. Convert it again with the values, "
                          f"or write it as OME-Zarr 0.5.")
+
+
+def write_metadata(input_path: str, *, scales: Optional[dict] = None,
+                   units: Optional[dict] = None, channels: Optional[dict] = None,
+                   windows: str = "keep", save_omexml: bool = True):
+    """The one writer of an existing OME-Zarr's metadata. ``update_store`` (the CLI, the
+    Python API and update tables) and the GUI's Inspect page and plane server all end
+    here, so every edit gets the same checks and the same OME-XML.
+
+    *scales* and *units* are ``{axis: value}`` (a size above 0; a unit OME-Zarr knows, of
+    the axis' kind: ``units.given_unit``), *channels* ``{index: {label, color, active,
+    window}}`` and *windows* ozp's mode for the rest (``UPDATE_WINDOWS``' values). The
+    OME-XML is written again from the updated image unless *save_omexml* is false. A
+    plate: every field, the last one's Pyramid returned. Returns the updated Pyramid."""
+    from ome_zarr_pyramid import IO
+
+    from eubi_bridge.conversion.pyramid_path import ome_xml
+    from eubi_bridge.core.config_models import parse_scale
+    from eubi_bridge.core.output_store import _ozp_target_args
+    from eubi_bridge.core.units import axis_kind, given_unit
+
+    _check_updatable(input_path)
+    if _is_plate(input_path):
+        return [write_metadata(field, scales=scales, units=units, channels=channels,
+                               windows=windows, save_omexml=save_omexml)
+                for field in _plate_fields(input_path)][-1]
+    scales = {ax: parse_scale(v, f"{ax} scale") for ax, v in (scales or {}).items()
+              if v is not None}
+    # an axis without a physical unit (channels) takes none: a unit sent for it is left
+    # out, as ozp always did (the Inspect page and /update_scales send one per axis)
+    units = {ax: given_unit(u, ax) for ax, u in (units or {}).items()
+             if axis_kind(ax) is not None}
+    units = {ax: u for ax, u in units.items() if u is not None}
+
+    def xml(pyr):
+        return ome_xml(pyr, pyr.base_array.dtype)
+
+    target, storage_options = _ozp_target_args(str(input_path))
+    return IO().update_metadata(target, scales=scales or None, units=units or None,
+                                channels=channels or None, windows=windows,
+                                ome_xml=xml if save_omexml else None,
+                                storage_options=storage_options)
+
+
+def update_store(input_path: str, kwargs: dict):
+    """Edit one OME-Zarr's metadata in place from eubi-bridge's settings (see the module
+    docstring); the pixels are never touched, so conversion settings that change them
+    (squeeze, crop, dtype) do not apply. Written by ``write_metadata``. A plate: every
+    field, the last one's Pyramid returned. Returns the updated Pyramid."""
+    from ome_zarr_pyramid import IO
+
+    from eubi_bridge.conversion.pyramid_path import channel_overrides
+    from eubi_bridge.core.config_models import MetadataUpdateConfig
+    from eubi_bridge.core.output_store import _ozp_target_args
+
+    _check_updatable(input_path)
     if _is_plate(input_path):
         return [update_store(field, kwargs) for field in _plate_fields(input_path)][-1]
     cfg = MetadataUpdateConfig(**kwargs)
@@ -71,24 +124,17 @@ def update_store(input_path: str, kwargs: dict):
         raise ValueError(f"channel_intensity_limits={limits!r}: one of "
                          f"{sorted(set(UPDATE_WINDOWS) - {'keep'})}")
     target, storage_options = _ozp_target_args(str(input_path))
-    io = IO()
-    current = io.read_pyramid(target, include_labels=False, storage_options=storage_options)
+    current = IO().read_pyramid(target, include_labels=False, storage_options=storage_options)
     axes = current.meta.axis_order
     scales = {ax: getattr(cfg, name) for ax, name in _SCALES.items()
               if ax in axes and getattr(cfg, name) is not None}
-    units = {ax: unit_spelled(getattr(cfg, name)) for ax, name in _UNITS.items()
+    units = {ax: getattr(cfg, name) for ax, name in _UNITS.items()
              if ax in axes and getattr(cfg, name) is not None}
     count = current.base_array.shape[axes.index("c")] if "c" in axes else 1
     channels = channel_overrides(kwargs.get("channel_labels"), kwargs.get("channel_colors"),
                                  count, input_path)
-
-    def xml(pyr):
-        return ome_xml(pyr, pyr.base_array.dtype)
-
-    return io.update_metadata(target, scales=scales or None, units=units or None,
-                              channels=channels or None, windows=UPDATE_WINDOWS[limits],
-                              ome_xml=xml if cfg.save_omexml else None,
-                              storage_options=storage_options)
+    return write_metadata(input_path, scales=scales, units=units, channels=channels,
+                          windows=UPDATE_WINDOWS[limits], save_omexml=cfg.save_omexml)
 
 
 # -- reading metadata ------------------------------------------------------------------

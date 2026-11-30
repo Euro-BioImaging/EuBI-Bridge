@@ -92,6 +92,81 @@ def test_saving_a_gui_config_refuses_them():
     assert _react_to_config(_gui(scaleX="0.26"))["metadata"]["x_scale"] == 0.26
 
 
+def _defaults(**scales):
+    """The form as it opens: second and micrometer, override on."""
+    cfg = _gui(**scales)
+    cfg["metadata"]["unitTime"] = "second"
+    return cfg
+
+
+def test_a_size_takes_the_default_unit_beside_it():
+    # issue #82: the default unit was dropped, so a file without units got sizes, no unit
+    from eubi_bridge.qt_gui.server.config_manager import _react_to_config
+    from eubi_bridge.qt_gui.workers.conversion_worker import _build_kwargs
+    cfg = _defaults(scaleTime="2", scaleZ="0.5", scaleY="0.1", scaleX="0.1")
+    kwargs = _build_kwargs(cfg)
+    assert {k: kwargs[k] for k in ("time_unit", "z_unit", "y_unit", "x_unit")} == {
+        "time_unit": "second", "z_unit": "micrometer", "y_unit": "micrometer",
+        "x_unit": "micrometer"}
+    saved = _react_to_config(cfg)["metadata"]          # the saved config: the same
+    assert {k: saved[k] for k in ("time_unit", "x_unit", "x_scale")} == {
+        "time_unit": "second", "x_unit": "micrometer", "x_scale": 0.1}
+
+
+def test_a_default_unit_beside_a_blank_size_keeps_the_files_unit():
+    # sending it would relabel the file's own sizes (nanometres as micrometres)
+    from eubi_bridge.qt_gui.server.config_manager import _react_to_config
+    from eubi_bridge.qt_gui.workers.conversion_worker import _build_kwargs
+    cfg = _defaults(scaleX="0.1", scaleY="0.1")                    # z and time blank
+    kwargs = _build_kwargs(cfg)
+    assert "z_unit" not in kwargs and "time_unit" not in kwargs
+    saved = _react_to_config(cfg)["metadata"]
+    assert saved["z_unit"] is None and saved["time_unit"] is None
+    assert saved["x_unit"] == "micrometer"
+
+
+def test_a_chosen_unit_goes_without_a_size():
+    from eubi_bridge.qt_gui.workers.conversion_worker import _build_kwargs
+    cfg = _defaults()
+    cfg["metadata"]["unitZ"] = "nanometer"
+    kwargs = _build_kwargs(cfg)
+    assert kwargs["z_unit"] == "nanometer" and "z_scale" not in kwargs
+    assert "x_unit" not in kwargs
+
+
+def test_nothing_while_the_override_is_off():
+    from eubi_bridge.core.config_models import form_scale_overrides
+    meta = dict(_defaults(scaleX="0.1")["metadata"], overridePhysicalScale=False)
+    assert form_scale_overrides(meta) == {}
+
+
+def test_a_tiff_without_units_gets_the_forms_units(tmp_path):
+    """End to end as in issue #82: a TIFF without metadata, sizes typed in the form with
+    its default units, converted with the form's settings."""
+    np = pytest.importorskip("numpy")
+    tifffile = pytest.importorskip("tifffile")
+    zarr = pytest.importorskip("zarr")
+    from eubi_bridge.ebridge import EuBIBridge
+    from eubi_bridge.qt_gui.workers.conversion_worker import _build_kwargs
+    src = tmp_path / "plain.tif"
+    tifffile.imwrite(src, np.arange(4 * 32 * 48, dtype=np.uint16).reshape(4, 32, 48),
+                     photometric="minisblack", metadata=None)
+    cfg = _defaults(scaleZ="0.5", scaleY="0.2", scaleX="0.2")
+    cfg["metadata"]["metadataReader"] = "micro"
+    kwargs = dict(_build_kwargs(cfg), use_threading=True, verbose=False)
+    out = tmp_path / "out"
+    EuBIBridge().to_zarr(str(src), str(out), **kwargs)
+    store = next(out.glob("*.zarr"))
+    attrs = dict(zarr.open_group(str(store), mode="r").attrs)
+    multiscales = attrs.get("ome", attrs)["multiscales"][0]
+    units = {a["name"]: a.get("unit") for a in multiscales["axes"]}
+    assert {ax: units[ax] for ax in "zyx"} == {
+        "z": "micrometer", "y": "micrometer", "x": "micrometer"}
+    scale = next(t["scale"] for t in multiscales["datasets"][0]["coordinateTransformations"]
+                 if t["type"] == "scale")
+    assert scale[-3:] == [0.5, 0.2, 0.2]
+
+
 def test_a_batch_row_from_a_csv_is_checked():
     from eubi_bridge.qt_gui.core.batch import BatchModel
     cfg = {"cluster": {}, "reader": {}, "downscaling": {}, "metadata": {},

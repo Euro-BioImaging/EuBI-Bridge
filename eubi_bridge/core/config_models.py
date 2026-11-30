@@ -14,6 +14,8 @@ from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, Union
 from pydantic import (BaseModel, ConfigDict, Field, ValidationInfo, field_validator,
                       model_validator)
 
+from eubi_bridge.core.units import FORM_DEFAULT_UNITS, given_unit
+
 # ---------------------------------------------------------------------------
 # Compression constants
 # ---------------------------------------------------------------------------
@@ -171,6 +173,52 @@ def parse_scale(value: Any, name: str = "scale") -> Optional[float]:
     if not math.isfinite(number) or number <= 0:
         raise ValueError(f"{name}: must be a number above 0, got {value!r}")
     return number
+
+
+#: channel_intensity_limits -> ozp's windows= mode: the one table for conversions
+#: (write_pyramid) and updates (update_metadata, which also takes "keep")
+CHANNEL_WINDOWS = {"from_dtype": "dtype", "from_array": "data", "auto": "auto"}
+#: the names the GUI's form gives channel_intensity_limits -> eubi-bridge's names
+FORM_WINDOW_NAMES = {"from_datatype": "from_dtype", "from_dtype": "from_dtype",
+                     "from_array": "from_array", "auto": "auto"}
+
+
+def form_window_setting(meta: dict) -> str:
+    """channel_intensity_limits as the GUI's metadata form sets it (``from_datatype`` is
+    the form's name for ``from_dtype``)."""
+    return FORM_WINDOW_NAMES.get(meta.get("channelIntensityLimits", "from_datatype"),
+                                 "from_dtype")
+
+
+def form_window_name(setting: Optional[str]) -> str:
+    """The GUI form's name for a channel_intensity_limits setting (the inverse of
+    ``form_window_setting``)."""
+    return "from_datatype" if setting in (None, "from_dtype") else (
+        setting if setting in FORM_WINDOW_NAMES else "from_datatype")
+
+
+def form_scale_overrides(meta: dict) -> Dict[str, Any]:
+    """The physical sizes and units the GUI's metadata form asks for: ``{axis}_scale`` and
+    ``{axis}_unit`` for the axes it sets, nothing while its override toggle is off.
+
+    A size goes with the unit shown beside it, the default one included: a size typed
+    with the default unit used to arrive without it, and a file without units of its own
+    got the size but no unit (issue #82). A unit changed by the user goes alone too. A
+    default unit beside a blank size is not sent: it would relabel the file's own sizes
+    (a file in nanometres written as micrometres) without converting them.
+    """
+    if not meta.get("overridePhysicalScale", False):
+        return {}
+    out: Dict[str, Any] = {}
+    for axis, default in FORM_DEFAULT_UNITS.items():
+        name = axis.capitalize()
+        scale = parse_scale(meta.get(f"scale{name}"), f"{name} scale")
+        unit = given_unit(meta.get(f"unit{name}"), axis, f"{name} unit")
+        if scale is not None:
+            out[f"{axis}_scale"] = scale
+        if unit and (scale is not None or unit != default):
+            out[f"{axis}_unit"] = unit
+    return out
 
 #: Settings that no longer have any effect: still accepted, so existing
 #: configs, saved batches and scripts keep working, warned about once each,
@@ -1026,6 +1074,11 @@ class MetadataConfig(BaseModel):
     def _one_number_notation(cls, v, info: ValidationInfo):
         return parse_scale(v, info.field_name)
 
+    @field_validator('time_unit', 'z_unit', 'y_unit', 'x_unit', mode='before')
+    @classmethod
+    def _a_unit_ome_zarr_knows(cls, v, info: ValidationInfo):
+        return given_unit(v, info.field_name.removesuffix("_unit"), info.field_name)
+
 
 class ConcatenationConfig(BaseModel):
     """Aggregative (concatenation) parameters persisted in the config file.
@@ -1544,6 +1597,11 @@ class MetadataUpdateConfig(BaseModel):
     @classmethod
     def _one_number_notation(cls, v, info: ValidationInfo):
         return parse_scale(v, info.field_name)
+
+    @field_validator('time_unit', 'z_unit', 'y_unit', 'x_unit', mode='before')
+    @classmethod
+    def _a_unit_ome_zarr_knows(cls, v, info: ValidationInfo):
+        return given_unit(v, info.field_name.removesuffix("_unit"), info.field_name)
 
     # Misc update options
     save_omexml: bool = True

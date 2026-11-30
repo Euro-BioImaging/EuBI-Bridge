@@ -43,6 +43,7 @@ from PyQt6.QtWidgets import (
 )
 
 from eubi_bridge.core.config_models import series_ui, series_ui_pairs
+from eubi_bridge.core.units import FORM_DEFAULT_UNITS, form_units
 from eubi_bridge.utils.metadata_utils import (
     DEFAULT_CHANNEL_COLORS, auto_channel_color)
 from eubi_bridge.qt_gui.core.batch import (
@@ -1343,21 +1344,21 @@ class ConvertPage(QWidget):
         pw_layout.setSpacing(3)
         self._phys_edits: dict[str, QLineEdit] = {}
         self._phys_units: dict[str, QComboBox] = {}
-        space_units = ["micrometer", "nanometer", "millimeter", "centimeter", "meter"]
-        time_units = ["second", "millisecond", "microsecond", "minute", "hour"]
         _phys_ax_tips = {
             "Time": "Physical time interval between consecutive time-points (e.g. 1.0 for 1 second per frame).",
             "Z":    "Physical distance between consecutive z-planes (e.g. 0.5 for 500 nm z-step).",
             "Y":    "Physical pixel size along Y (e.g. 0.108 for 108 nm lateral pixel).",
             "X":    "Physical pixel size along X (e.g. 0.108 for 108 nm lateral pixel).",
         }
-        for ax, units in [("Time", time_units), ("Z", space_units), ("Y", space_units), ("X", space_units)]:
+        # the lists and defaults every interface uses (core/units.py)
+        for ax in ("Time", "Z", "Y", "X"):
             edit = QLineEdit()
             edit.setFixedWidth(70)
             edit.setToolTip(_phys_ax_tips[ax])
             self._phys_edits[ax.lower()] = edit
             combo = QComboBox()
-            combo.addItems(units)
+            combo.addItems(form_units(ax.lower()))
+            combo.setCurrentText(FORM_DEFAULT_UNITS[ax.lower()])
             combo.setToolTip(f"Unit for the {ax} physical scale value.")
             self._phys_units[ax.lower()] = combo
             pw_layout.addLayout(_form_row(f"{ax} scale:", edit, combo))
@@ -2596,10 +2597,12 @@ class ConvertPage(QWidget):
         for ax in ("time", "z", "y", "x"):
             self._phys_edits[ax].setText(str(meta.get(f"scale{ax.capitalize()}", "")))
             unit_combo = self._phys_units[ax]
-            unit_val = meta.get(f"unit{ax.capitalize()}", "")
-            u_idx = unit_combo.findText(unit_val)
-            if u_idx >= 0:
-                unit_combo.setCurrentIndex(u_idx)
+            unit_val = meta.get(f"unit{ax.capitalize()}") or FORM_DEFAULT_UNITS[ax]
+            # a stored unit the list does not offer (set with the CLI) is shown, not
+            # replaced by whatever the box showed before
+            if unit_combo.findText(unit_val) < 0:
+                unit_combo.addItem(unit_val)
+            unit_combo.setCurrentText(unit_val)
         self._load_channel_colours(meta.get("channelColors", ""))
 
         concat = cfg.get("concatenation", {})
