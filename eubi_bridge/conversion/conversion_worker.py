@@ -18,6 +18,7 @@ import pandas as pd
 
 from eubi_bridge.conversion.worker_init import safe_worker_wrapper
 from eubi_bridge.core.config_models import ChunkConfig, ConversionJob, parse_scale
+from eubi_bridge.core.units import given_unit
 from eubi_bridge.core.output_store import store_exists
 from eubi_bridge.utils.jvm_manager import soft_start_jvm
 from eubi_bridge.utils.logging_config import get_logger
@@ -129,10 +130,15 @@ def _axis_metadata_kwargs(job: ConversionJob) -> Dict:
     """
     stored = {k: v for k, v in job.metadata.model_dump().items()
               if (k.endswith(('_scale', '_unit')) and v is not None)}
-    # extra skips the config model, so its scales get the same one-notation check
-    stored.update({k: parse_scale(v, k) if k.endswith('_scale') else v
+    # extra skips the config model, so its scales and units get the same checks
+    stored.update({k: parse_scale(v, k) if k.endswith('_scale')
+                   else given_unit(v, k.removesuffix('_unit'), k) if k in _UNIT_KEYS
+                   else v
                    for k, v in job.extra.items()})
     return stored
+
+
+_UNIT_KEYS = frozenset({"time_unit", "z_unit", "y_unit", "x_unit"})
 
 
 def parse_scales(manager, job: ConversionJob) -> Tuple:

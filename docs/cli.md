@@ -198,7 +198,7 @@ These are stored in the configuration file but can also be supplied directly to 
 | `--channel_intensity_limits` | `str`   | Display-window limits: `from_dtype` (default), `from_array` (per-channel min/max of the data) or `auto` (0.1–99.9 percentiles of the smallest resolution level; the dtype's range when that level is over 64 MB) |
 | `--override_channel_names`   | `bool`  | Name the output channels after the `channel_tag` values (aggregative conversions) |
 | `--time_scale`, `--z_scale`, `--y_scale`, `--x_scale` | `float` | Physical size of a time step / pixel; unset keeps the source value |
-| `--time_unit`, `--z_unit`, `--y_unit`, `--x_unit` | `str` | Units for those scales, e.g. `second`, `micrometer` |
+| `--time_unit`, `--z_unit`, `--y_unit`, `--x_unit` | `str` | Units for those scales, e.g. `second`, `micrometer`: OME-Zarr's units (`um`, `nm`, `ms`, `min` are taken too). An unknown unit, or a time unit on a space axis, is refused |
 
 #### Concatenation Parameters
 

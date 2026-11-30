@@ -36,6 +36,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from eubi_bridge.core.config_models import parse_scale
+from eubi_bridge.core.units import form_units
 from eubi_bridge.qt_gui.widgets.sidebar_browser import SidebarBrowser
 from eubi_bridge.qt_gui.widgets.zarr_viewer import ZarrViewer, _ORI
 
@@ -43,11 +45,30 @@ _SERVER_DIR = os.path.join(os.path.dirname(__file__), "..", "server")
 if _SERVER_DIR not in sys.path:
     sys.path.insert(0, _SERVER_DIR)
 
-from zarr_plane_server import pyramid_cache, _compressor_info  # type: ignore
+# the /update_scales endpoint's writer: one for both (an axis' unit is written when one
+# is chosen; "(no unit)" leaves the axis as it is)
+from zarr_plane_server import (  # type: ignore
+    pyramid_cache, _compressor_info, _update_scales_on_disk)
 
-# ── Unit lists ────────────────────────────────────────────────────────────────
-_SPACE_UNITS = ["picometer", "nanometer", "micrometer", "millimeter", "centimeter", "meter", "kilometer"]
-_TIME_UNITS  = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour"]
+# ── Units: the lists and the check every interface uses (core/units.py) ─────────
+#: the unit box's entry for an axis without a unit (saving it leaves the axis without one)
+_NO_UNIT = "(no unit)"
+
+
+def _unit_box(axis: str, unit) -> "QComboBox | None":
+    """The unit box of an axis' row: the units every interface offers (core/units.py),
+    with the store's own unit shown as it is, also one the list does not hold, and
+    "(no unit)" for an axis without one, so saving never relabels an axis (issue #82
+    follow-up). None for an axis without a physical unit (channels)."""
+    units = form_units(axis)
+    if not units:
+        return None
+    box = QComboBox()
+    box.addItem(_NO_UNIT, None)
+    for name in units if unit in (None, *units) else (*units, unit):
+        box.addItem(name, name)
+    box.setCurrentIndex(max(box.findData(unit), 0))
+    return box
 
 
 def _fmt_compressor(info: dict) -> str:
@@ -286,7 +307,7 @@ class InspectPage(QWidget):
         for row, ps in enumerate(axes_meta):
             ax   = ps["axis"]
             size = ps.get("value", 1.0)
-            unit = ps.get("unit", "micrometer" if ax in ("z", "y", "x") else "second")
+            unit = ps.get("unit")
 
             self._ps_table.setItem(row, 0, QTableWidgetItem(ax))
             self._ps_table.setItem(row, 1, QTableWidgetItem(ax_types.get(ax, "space")))
@@ -296,13 +317,11 @@ class InspectPage(QWidget):
             size_item.setFlags(size_item.flags() | _Qt.ItemFlag.ItemIsEditable)
             self._ps_table.setItem(row, 2, size_item)
 
-            unit_combo = QComboBox()
-            units = _TIME_UNITS if ax == "t" else _SPACE_UNITS
-            unit_combo.addItems(units)
-            idx = unit_combo.findText(unit)
-            if idx >= 0:
-                unit_combo.setCurrentIndex(idx)
-            self._ps_table.setCellWidget(row, 3, unit_combo)
+            unit_combo = _unit_box(ax, unit)
+            if unit_combo is None:          # a channel axis has no physical unit
+                self._ps_table.setItem(row, 3, QTableWidgetItem(""))
+            else:
+                self._ps_table.setCellWidget(row, 3, unit_combo)
 
         is_local = not self._path.startswith(("s3://", "gs://", "http://", "https://"))
         for cb, btn in [
@@ -439,7 +458,7 @@ class InspectPage(QWidget):
                             {
                                 "axis":  ax.get("name", "?"),
                                 "value": float(s),
-                                "unit":  ax.get("unit", "micrometer"),
+                                "unit":  ax.get("unit"),
                             }
                             for ax, s in zip(axes, scales)
                         ]
@@ -447,7 +466,7 @@ class InspectPage(QWidget):
             pass
         # Fallback
         return [
-            {"axis": ax, "value": 1.0, "unit": "micrometer" if ax in ("z", "y", "x") else "second"}
+            {"axis": ax, "value": 1.0, "unit": None}
             for ax in self._viewer.axes
         ]
 
@@ -469,21 +488,18 @@ class InspectPage(QWidget):
         if self._refuse_saving_a_zip(self._ps_status_lbl, self._ps_confirm_cb, self._save_ps_btn):
             return
         scales = []
-        for row in range(self._ps_table.rowCount()):
-            ax_item   = self._ps_table.item(row, 0)
-            size_item = self._ps_table.item(row, 2)
-            unit_w    = self._ps_table.cellWidget(row, 3)
-            if ax_item and size_item:
-                try:
-                    val = float(size_item.text())
-                except ValueError:
-                    val = 1.0
-                scales.append({
-                    "axis":  ax_item.text(),
-                    "value": val,
-                    "unit":  unit_w.currentText() if unit_w else "micrometer",
-                })
         try:
+            for row in range(self._ps_table.rowCount()):
+                ax_item   = self._ps_table.item(row, 0)
+                size_item = self._ps_table.item(row, 2)
+                unit_w    = self._ps_table.cellWidget(row, 3)
+                if ax_item and size_item:
+                    # a size that is not a plain number is refused, never saved as 1.0
+                    scales.append({
+                        "axis":  ax_item.text(),
+                        "value": parse_scale(size_item.text(), f"{ax_item.text()} size"),
+                        "unit":  unit_w.currentData() if unit_w else None,
+                    })
             _update_scales_on_disk(self._path, scales)
             with pyramid_cache._lock:
                 pyramid_cache._cache.pop(self._path, None)
@@ -632,19 +648,10 @@ def _save_zattrs(fpath: str, data: dict):
 
 
 def _update_metadata(zarr_path: str, **kwargs):
-    """One ome_zarr_pyramid update_metadata call on a local or remote store."""
-    from ome_zarr_pyramid import IO
-    from eubi_bridge.core.output_store import _ozp_target_args
-    target, storage_options = _ozp_target_args(zarr_path)
-    return IO().update_metadata(target, storage_options=storage_options, **kwargs)
-
-
-def _update_scales_on_disk(zarr_path: str, scales: list[dict]):
-    """Write updated pixel sizes (mirrors the /update_scales endpoint): every level
-    keeps its factor, nothing else is rewritten."""
-    units = {s["axis"]: s["unit"] for s in scales if s.get("unit")}
-    _update_metadata(zarr_path, scales={s["axis"]: s["value"] for s in scales},
-                     units=units or None)
+    """The page's edits, written as every metadata update is (metadata_path.write_metadata:
+    the same checks, and the OME-XML written again)."""
+    from eubi_bridge.conversion.metadata_path import write_metadata
+    return write_metadata(zarr_path, **kwargs)
 
 
 def _update_channels_on_disk(zarr_path: str, channels: list[dict]):
