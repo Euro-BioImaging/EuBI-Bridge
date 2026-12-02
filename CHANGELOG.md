@@ -85,6 +85,17 @@
   the default route and eubi-bridge-lite are unchanged. RGB and lambda LIFs, which
   bioio-lif 1.1.0 read wrongly without a word, now fail in bioio-lif with an error;
   micro-reader reads them.
+- **Memory shared by side-by-side runs: claims no longer left behind on Windows**: a
+  conversion gave its memory back by deleting its claim from the shared ledger without
+  the ledger's lock. On Windows the delete fails while another process has the file
+  open, such as another eubi run reading the ledger, and the failure was ignored, so the
+  claim stayed and counted as held while its worker process lived: other runs then got
+  less memory or waited, and the run's own conversions could not grow into it. A run's
+  own entry, removed the same way, could stay and count as a live run, halving the
+  others' share while that process lived (in the GUI, the whole session). Claims and
+  runs are now removed under the lock, tried again for a moment, and otherwise on the
+  process' next ledger access, and not counted by it meanwhile. It never let runs pass
+  the budget. Seen as a failing CI test that summed the files on disk (4.3 of 3 GB).
 - **CZI with 16-bit RGB hi-lo zstd on the standard reader**: libCZI (under pylibCZIrw
   6.1.0 and aicspylibczi) decodes 16-bit RGB subblocks that ZEN stored zstd-compressed
   with hi-lo byte packing wrongly (every pixel of the Zeiss-5 slide preview). Such a

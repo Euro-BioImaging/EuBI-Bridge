@@ -24,6 +24,7 @@ def ledger(tmp_path, monkeypatch):
     monkeypatch.delenv("SLURM_JOB_ID", raising=False)
     monkeypatch.setattr(memory_share, "POLL_S", 0.05)
     memory_share._said_waiting.clear()
+    memory_share._unremoved.clear()
     return memory_share.ledger_dir()
 
 
@@ -171,15 +172,75 @@ def test_process_mb_plans_with_the_shared_budget(ledger, other_process, monkeypa
         assert memory.process_mb(ClusterConfig(max_processes=4), 4) == pytest.approx(4096)
 
 
+@pytest.fixture
+def held_open(monkeypatch):
+    """Files that cannot be removed, as on Windows while another process has them open
+    (any platform: ``Path.unlink`` refuses them)."""
+    import pathlib
+    held = set()
+    unlink = pathlib.Path.unlink
+
+    def refusing(self, missing_ok=False):
+        if self in held:
+            raise PermissionError(32, "being used by another process", str(self))
+        return unlink(self, missing_ok=missing_ok)
+    monkeypatch.setattr(pathlib.Path, "unlink", refusing)
+    monkeypatch.setattr(memory_share, "_REMOVE_PAUSE_S", 0.0)
+    return held
+
+
+def test_a_claim_held_open_when_given_back_is_removed_later(ledger, held_open,
+                                                            other_process):
+    """A claim given back while another process read it stayed on disk (the delete
+    failed on Windows, silently) and counted as held while its worker lived."""
+    with memory_share.run():
+        memory_share.run_total_mb("4GB", _total(4))
+        with memory_share.task_claim(3072.0) as claim:     # alone: all of it
+            held_open.add(claim.path)
+        assert claim.path.exists() and claim.path in memory_share._unremoved
+        # this process knows it gave it back: a next conversion beside another run gets
+        # its whole fair part (2 GB of the shared 4), not the 1 GB the claim would leave
+        _entry(ledger, "run-other", other_process.pid, budget_mb=4096.0)
+        with memory_share.task_share(4096.0) as granted:
+            assert granted == 2048.0
+        held_open.clear()                                  # the other reader let go
+        memory_share.live_runs()                           # any next ledger access
+        assert not claim.path.exists() and not memory_share._unremoved
+
+
+def test_a_run_held_open_when_it_ends_is_removed_later(ledger, held_open):
+    with memory_share.run() as path:
+        held_open.add(path)
+    assert path.exists() and memory_share.live_runs() == []   # not counted meanwhile
+    held_open.clear()
+    memory_share.live_runs()
+    assert not path.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: an open file cannot be removed")
+def test_a_claim_open_in_another_handle_on_windows(ledger, monkeypatch):
+    monkeypatch.setattr(memory_share, "_REMOVE_PAUSE_S", 0.0)
+    with memory_share.run():
+        memory_share.run_total_mb("4GB", _total(4))
+        with memory_share.task_claim(1024.0) as claim:
+            reader = open(claim.path, encoding="utf-8")    # a reader outside the lock
+        try:
+            assert claim.path.exists() and claim.path in memory_share._unremoved
+        finally:
+            reader.close()
+        memory_share.live_runs()
+        assert not claim.path.exists()
+
+
 def _claims_seen(folder, stop, peaks):
+    """What the runs count as held: the live claims, read under the ledger's lock as
+    eubi reads them. Read outside the lock, a file open here could not be removed on
+    Windows, and a claim left behind by an ended run was summed with the next run's
+    (4426 MB in CI, 2026-11-30)."""
     while not stop.is_set():
-        total = 0.0
-        for path in folder.glob("claim-*.json"):
-            try:
-                total += json.loads(path.read_text())["mb"]
-            except (OSError, ValueError, KeyError):
-                pass
-        peaks.append(total)
+        with memory_share._locked(folder):
+            claims = memory_share._read_all(folder, "claim")
+        peaks.append(sum(float(c.get("mb", 0)) for c in claims))
         time.sleep(0.01)
 
 
@@ -215,6 +276,8 @@ def test_two_real_runs_side_by_side_stay_within_one_budget(ledger, tmp_path):
     watcher.join(5)
     assert [p.returncode for p in procs] == [0, 0], "\n".join(o[-3000:] for o in outputs)
     assert max(peaks) <= 3 * 1024 + 1e-6
+    # every claim and run was given back, none left behind
+    assert not list(ledger.glob("claim-*.json")) and not list(ledger.glob("run-*.json"))
     for k in range(2):
         assert len(list((tmp_path / f"out{k}").glob("*.zarr"))) == 4
     assert any("other eubi run(s) here" in o for o in outputs)
