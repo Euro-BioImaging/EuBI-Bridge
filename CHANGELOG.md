@@ -59,19 +59,6 @@
   was written and thrown away, then built again for each field; it now carries the
   field's acquisition block, as an image's does. Fields of one shape share one built
   document, filled in with their names.
-- **Units are checked the same way wherever they are given**: the CLI, the Python API, a
-  config file, a conversion or update table, and the GUI's Convert and Inspect pages
-  now share one list of units (OME-Zarr's) and one check. A unit OME-Zarr does not know
-  (a typo such as `mircometer`) is refused with an error naming the setting; it was
-  written into the store as given, where no viewer reads it. A time unit on a space
-  axis, or the reverse, is refused too. Spellings such as `um`, `µm`, `micron`, `ms` and
-  `min` are taken as the unit they name and written by its OME-Zarr name. The Convert
-  page offers the same units as the Inspect page (picometer, kilometer and nanosecond
-  added).
-- **One writer for the metadata of stored images**: `update_pixel_meta`,
-  `update_channel_meta` (also from a table), the Inspect page and the viewer server's
-  `/update_scales` now write through one function, with the same checks and the OME-XML
-  written again from the updated image.
 
 ### Fixed
 - **LIF on the standard reader: right planes in tile scans over time**: the full install
@@ -130,18 +117,27 @@
   as "Image:0" and "Series 0" already did, so it keeps the companion's name
   (`TSeries-02282025-1111-071.ome.zarr`). Companions whose image or plate has a real
   name keep taking it.
-- **The Inspect page's channel edits reach the OME-XML**: labels and colours saved on
-  the Inspect page were written into the image's NGFF metadata only, and
-  `OME/METADATA.ome.xml` kept the old channel names. It is now written again, as
-  `update_channel_meta` does.
-- **The Inspect page no longer relabels units**: an axis without a unit was shown as
-  micrometer (or second), and saving any size wrote that unit; an axis whose unit the
-  list did not hold (angstrom, say) showed, and saved, the list's first unit. The page
-  now shows "(no unit)" and the store's own unit as they are, and saving keeps them. A
-  size that is not a plain number is refused instead of being saved as 1.0, and the
-  channel axis no longer has a unit box.
 
 ## 0.4.3 (2026-11-30)
+
+Units are now checked: a unit OME-Zarr does not know, or a time unit on a space axis
+(or the reverse), stops a conversion or an update with an error naming the setting,
+where 0.4.2 wrote it into the store as given.
+
+### Changed
+- **Units are checked the same way wherever they are given**: the CLI, the Python API, a
+  config file, a conversion or update table, and the GUI's Convert and Inspect pages
+  now share one list of units (OME-Zarr's) and one check. A unit OME-Zarr does not know
+  (a typo such as `mircometer`) is refused with an error naming the setting; it was
+  written into the store as given, where no viewer reads it. A time unit on a space
+  axis, or the reverse, is refused too. Spellings such as `um`, `µm`, `micron`, `ms` and
+  `min` are taken as the unit they name and written by its OME-Zarr name. The Convert
+  page offers the same units as the Inspect page (picometer, kilometer and nanosecond
+  added).
+- **One writer for the metadata of stored images**: `update_pixel_meta`,
+  `update_channel_meta` (also from a table), the Inspect page and the viewer server's
+  `/update_scales` now write through one function, with the same checks and the OME-XML
+  written again from the updated image.
 
 ### Fixed
 - **Physical sizes set in the GUI keep their units** (issue #82): with the physical
@@ -153,6 +149,16 @@
   without a size is still passed. A default unit beside a blank size is no longer saved
   in the config: it relabelled the input's own sizes without converting them (an input
   in nanometres written as micrometres when run from that config).
+- **The Inspect page's channel edits reach the OME-XML**: labels and colours saved on
+  the Inspect page were written into the image's NGFF metadata only, and
+  `OME/METADATA.ome.xml` kept the old channel names. It is now written again, as
+  `update_channel_meta` does.
+- **The Inspect page no longer relabels units**: an axis without a unit was shown as
+  micrometer (or second), and saving any size wrote that unit; an axis whose unit the
+  list did not hold (angstrom, say) showed, and saved, the list's first unit. The page
+  now shows "(no unit)" and the store's own unit as they are, and saving keeps them. A
+  size that is not a plain number is refused instead of being saved as 1.0, and the
+  channel axis no longer has a unit box.
 
 ## 0.4.2 (2026-11-17)
 
