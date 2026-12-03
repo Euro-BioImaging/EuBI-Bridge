@@ -23,8 +23,8 @@ ended the job (report of 2026-11-04, Workplan E25). Now the runs keep a small le
   pass and every few seconds during one (dyna-zarr's ``io.memory_share``).
 
 The ledger is a folder of small JSON files under the temp folder, one per user and per
-scope (the SLURM job, else the machine), written under a file lock; a run or claim
-whose process has ended no longer counts. ``EUBI_MEMORY_LEDGER`` moves it (the tests'
+scope (the SLURM job, else the machine), written, read and removed under a file lock; a
+run or claim whose process has ended no longer counts. ``EUBI_MEMORY_LEDGER`` moves it (the tests'
 own). Worker processes find the run through :data:`ENV`, set by the main process.
 SLURM-submitted conversions (``on_slurm``) have their own worker memory and take no part.
 """
@@ -115,9 +115,18 @@ def _alive(entry: dict) -> bool:
 
 # --- the ledger -------------------------------------------------------------------------
 
-#: threads of one process take this first: on Windows a byte-range lock that another
-#: handle holds (another thread's, too) is retried only once a second
+#: threads of one process take this first, so they do not poll the file lock against
+#: each other (on Windows a byte-range lock another handle holds, another thread's too)
 _process_lock = threading.RLock()
+#: how long a process waits for the ledger's file lock before going on without it
+_LOCK_WAIT_S = 600.0
+#: ledger files this process gave up (a claim given back, a run ended, an entry of an
+#: ended process) but could not remove yet: on Windows a file another process has open
+#: cannot be removed. Retried at each of this process' ledger accesses, and never
+#: counted by this process meanwhile.
+_unremoved: set = set()
+#: tries, and the pause between them, before a file is left to the next access
+_REMOVE_TRIES, _REMOVE_PAUSE_S = 10, 0.02
 
 
 @contextlib.contextmanager
@@ -125,7 +134,43 @@ def _locked(folder: Path):
     """The ledger's lock, across processes (and threads)."""
     with _process_lock:
         with _file_locked(folder):
+            _retry_unremoved(folder)
             yield
+
+
+def _remove(path: Path, tries: int = _REMOVE_TRIES) -> None:
+    """Remove a ledger file, under the ledger's lock (the caller's), so no eubi process
+    is reading it meanwhile. On Windows something else can still hold it open (a virus
+    scanner, a test watching the ledger): tried again for a moment, then left to
+    :func:`_retry_unremoved`. Before, a claim given back while another run read the
+    ledger stayed on disk, counted as held while its worker process lived."""
+    for attempt in range(tries):
+        try:
+            path.unlink(missing_ok=True)
+        except PermissionError:
+            if attempt + 1 < tries:
+                time.sleep(_REMOVE_PAUSE_S)
+            continue
+        except OSError:
+            break
+        _unremoved.discard(path)
+        return
+    _unremoved.add(path)
+
+
+def _retry_unremoved(folder: Path) -> None:
+    """Try once more to remove the files of *folder* (its lock held) given up before."""
+    for path in [p for p in _unremoved if p.parent == folder]:
+        _remove(path, tries=1)
+
+
+def _give_back(path: Path) -> None:
+    """Remove this process' own ledger file (a claim, a run) when it ends."""
+    try:
+        with _locked(path.parent):
+            _remove(path)
+    except OSError:                                # the lock cannot be taken
+        _unremoved.add(path)
 
 
 @contextlib.contextmanager
@@ -135,13 +180,22 @@ def _file_locked(folder: Path):
     try:
         if sys.platform == "win32":
             import msvcrt
-            for _ in range(60):                    # LK_LOCK itself tries for 10 s
+            # tried every few ms (LK_NBLCK): LK_LOCK retries only once a second, so a
+            # process taking the lock often (a run's workers, a watcher) kept the others
+            # waiting for seconds per access (20 accesses took 60 s beside one holding
+            # it 20 ms in every 30). Up to _LOCK_WAIT_S, then on without it, as before.
+            deadline = time.monotonic() + _LOCK_WAIT_S
+            pause = 0.001
+            while True:
                 try:
                     os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                     break
                 except OSError:
-                    continue
+                    if time.monotonic() > deadline:
+                        break
+                    time.sleep(pause)
+                    pause = min(pause * 2, 0.01)
             try:
                 yield
             finally:
@@ -162,9 +216,12 @@ def _file_locked(folder: Path):
 
 
 def _read_all(folder: Path, prefix: str) -> List[dict]:
-    """The live entries of one kind; those of ended processes are removed."""
+    """The live entries of one kind; those of ended processes are removed (under the
+    lock the caller holds), and those this process gave up do not count."""
     found = []
     for path in folder.glob(f"{prefix}-*.json"):
+        if path in _unremoved:
+            continue
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -173,8 +230,7 @@ def _read_all(folder: Path, prefix: str) -> List[dict]:
             entry["_path"] = str(path)
             found.append(entry)
         else:
-            with contextlib.suppress(OSError):
-                path.unlink()
+            _remove(path, tries=1)
     return found
 
 
@@ -231,8 +287,7 @@ def run() -> Iterator[Optional[Path]]:
         yield path
     finally:
         os.environ.pop(ENV, None)
-        with contextlib.suppress(OSError):
-            path.unlink()
+        _give_back(path)
 
 
 def run_total_mb(memory_budget, own_total) -> float:
@@ -370,8 +425,7 @@ def task_claim(wanted_mb: Optional[float], on_slurm: bool = False,
         yield Claim(granted, claim)
     finally:
         if claim is not None:
-            with contextlib.suppress(OSError):
-                claim.unlink()
+            _give_back(claim)
         _task_ended(own)
 
 
