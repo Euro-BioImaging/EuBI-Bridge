@@ -232,6 +232,36 @@ def test_a_claim_open_in_another_handle_on_windows(ledger, monkeypatch):
         assert not claim.path.exists()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows: msvcrt byte-range locks")
+def test_the_lock_is_not_kept_from_a_process_by_one_taking_it_often(tmp_path):
+    """LK_LOCK retried once a second: beside a process holding the lock 20 ms in every 30,
+    20 accesses of another took about 60 s, and a run in CI hung past 600 s. Polled every
+    few ms they take about one."""
+    folder = tmp_path / "ledger"
+    stop = threading.Event()
+
+    def often():
+        while not stop.is_set():
+            with memory_share._locked(folder):
+                time.sleep(0.02)
+            time.sleep(0.01)
+    holder = threading.Thread(target=often, daemon=True)
+    holder.start()
+    child = ("import sys, time; from pathlib import Path; "
+             "from eubi_bridge.core import memory_share as m; t = time.time()\n"
+             "for _ in range(20):\n"
+             "    with m._locked(Path(sys.argv[1])): pass\n"
+             "    time.sleep(0.05)\n"            # as a run's accesses come, spread out
+             "print(time.time() - t)")
+    try:
+        out = subprocess.run([sys.executable, "-c", child, str(folder)], capture_output=True,
+                             text=True, timeout=300, check=True).stdout
+    finally:
+        stop.set()
+        holder.join(5)
+    assert float(out.strip().splitlines()[-1]) < 10.0              # 20 x 50 ms of pauses
+
+
 def _claims_seen(folder, stop, peaks):
     """What the runs count as held: the live claims, read under the ledger's lock as
     eubi reads them. Read outside the lock, a file open here could not be removed on

@@ -96,6 +96,9 @@
   runs are now removed under the lock, tried again for a moment, and otherwise on the
   process' next ledger access, and not counted by it meanwhile. It never let runs pass
   the budget. Seen as a failing CI test that summed the files on disk (4.3 of 3 GB).
+  The ledger's lock is also tried every few milliseconds on Windows: it was retried
+  once a second, so a process taking it often kept the others waiting for seconds at
+  each access (20 accesses took 60 s instead of about 1 s).
 - **CZI with 16-bit RGB hi-lo zstd on the standard reader**: libCZI (under pylibCZIrw
   6.1.0 and aicspylibczi) decodes 16-bit RGB subblocks that ZEN stored zstd-compressed
   with hi-lo byte packing wrongly (every pixel of the Zeiss-5 slide preview). Such a

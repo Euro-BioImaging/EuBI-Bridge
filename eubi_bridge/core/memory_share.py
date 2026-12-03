@@ -115,9 +115,11 @@ def _alive(entry: dict) -> bool:
 
 # --- the ledger -------------------------------------------------------------------------
 
-#: threads of one process take this first: on Windows a byte-range lock that another
-#: handle holds (another thread's, too) is retried only once a second
+#: threads of one process take this first, so they do not poll the file lock against
+#: each other (on Windows a byte-range lock another handle holds, another thread's too)
 _process_lock = threading.RLock()
+#: how long a process waits for the ledger's file lock before going on without it
+_LOCK_WAIT_S = 600.0
 #: ledger files this process gave up (a claim given back, a run ended, an entry of an
 #: ended process) but could not remove yet: on Windows a file another process has open
 #: cannot be removed. Retried at each of this process' ledger accesses, and never
@@ -178,13 +180,22 @@ def _file_locked(folder: Path):
     try:
         if sys.platform == "win32":
             import msvcrt
-            for _ in range(60):                    # LK_LOCK itself tries for 10 s
+            # tried every few ms (LK_NBLCK): LK_LOCK retries only once a second, so a
+            # process taking the lock often (a run's workers, a watcher) kept the others
+            # waiting for seconds per access (20 accesses took 60 s beside one holding
+            # it 20 ms in every 30). Up to _LOCK_WAIT_S, then on without it, as before.
+            deadline = time.monotonic() + _LOCK_WAIT_S
+            pause = 0.001
+            while True:
                 try:
                     os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
                     break
                 except OSError:
-                    continue
+                    if time.monotonic() > deadline:
+                        break
+                    time.sleep(pause)
+                    pause = min(pause * 2, 0.01)
             try:
                 yield
             finally:
