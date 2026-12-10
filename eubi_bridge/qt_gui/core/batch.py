@@ -1421,19 +1421,24 @@ class BatchModel:
         # and their group name prefixes it, so two groups holding a file of the
         # same name no longer collide.  Rows of one file that pick different
         # images (an expanded row each) write different outputs: they collide
-        # only where their selections share an image.
+        # only where their selections share an image.  Rows are the same file by
+        # its whole path: files of one name in different folders (Viventis names
+        # every position's companion ome-tiff.companion.ome) get outputs of their
+        # own when the table runs (dataset_names / disambiguate_output_names in
+        # ebridge._output_places), so they do not collide.
         seen: dict[tuple[str, str], list[int]] = {}
         for i, row in enumerate(self._rows, 1):
             if sanitise_group_name(row.get(AGGREGATIVE_GROUP_COLUMN, "")):
                 continue
-            key = (str(row.get("output_path", "")),
-                   os.path.basename(str(row.get("input_path", ""))))
+            src = str(row.get("input_path", ""))
+            out = str(row.get("output_path", ""))
+            key = (_same_place(out), _same_place(src))
             earlier = [j for j in seen.get(key, [])
                        if _selections_overlap(self._rows[j - 1], row, base)]
             if earlier:
                 problems.append(
                     f"Row {i}: same output target as row {earlier[0]} "
-                    f"({key[1]} -> {key[0]}) : one would overwrite the other."
+                    f"({src} -> {out}) : one would overwrite the other."
                 )
             seen.setdefault(key, []).append(i)
 
@@ -1574,6 +1579,14 @@ def _picks(value: Any) -> set | None:
         return {int(float(v)) for v in str(value).split(",") if v.strip()}
     except ValueError:
         return None                       # reported by the conversion's own check
+
+
+def _same_place(path: str) -> str:
+    """*path* as the duplicate check compares it: absolute, case as the OS compares it
+    (Windows ignores case), either separator; a blank stays blank (s3:// kept as is)."""
+    if not path or "://" in path:
+        return path
+    return os.path.normcase(os.path.abspath(os.path.expanduser(path)))
 
 
 def _selections_overlap(a: dict, b: dict, base: dict) -> bool:
