@@ -74,6 +74,13 @@
   was written and thrown away, then built again for each field; it now carries the
   field's acquisition block, as an image's does. Fields of one shape share one built
   document, filled in with their names.
+- **A memory share too small for dyna's smallest write warns instead of failing**:
+  the memory budget eubi gives each write is its own share of the run's memory, never
+  a number the user gave dyna. With dyna-zarr 0.2.0 or later, a share too small for
+  dyna's smallest write raised `MemoryBudgetError` and stopped the conversion; eubi now
+  writes inside dyna's soft budget, so dyna warns and writes with the smallest amount
+  it needs, as eubi already does for a scene share below 64 MB. With dyna-zarr before
+  0.2.0 (the current pin), nothing changes: dyna only warned there.
 
 ### Fixed
 - **LIF on the standard reader: right planes in tile scans over time**: the full install
