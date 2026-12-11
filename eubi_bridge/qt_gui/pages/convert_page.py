@@ -63,7 +63,7 @@ from eubi_bridge.qt_gui.widgets.batch_cell_editor import (
     BatchCellEditor, _ADD_PARAMETER)
 from eubi_bridge.qt_gui.widgets.grouped_header import GroupedHeaderView
 from eubi_bridge.qt_gui.core.config import (
-    DEFAULT_CONFIG_DIR,
+    config_dir,
     load_config,
     reset_config,
     save_config,
@@ -2351,7 +2351,7 @@ class ConvertPage(QWidget):
         if not len(self._batch):
             self._batch_status.setText("Batch is empty, so there is nothing to save.")
             return
-        default_path = os.path.join(DEFAULT_CONFIG_DIR, "batches", DEFAULT_BATCH_NAME)
+        default_path = os.path.join(config_dir(), "batches", DEFAULT_BATCH_NAME)
         os.makedirs(os.path.dirname(default_path), exist_ok=True)
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Batch", default_path, "CSV files (*.csv);;All files (*)")
@@ -2385,9 +2385,9 @@ class ConvertPage(QWidget):
         return answer == QMessageBox.StandardButton.Yes
 
     def _on_batch_load(self):
-        start_dir = os.path.join(DEFAULT_CONFIG_DIR, "batches")
+        start_dir = os.path.join(config_dir(), "batches")
         path, _ = QFileDialog.getOpenFileName(
-            self, "Load Batch", start_dir if os.path.isdir(start_dir) else DEFAULT_CONFIG_DIR,
+            self, "Load Batch", start_dir if os.path.isdir(start_dir) else config_dir(),
             "CSV files (*.csv);;All files (*)")
         if not path:
             return
@@ -2781,7 +2781,7 @@ class ConvertPage(QWidget):
 
     def _on_load_config(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Load Config", DEFAULT_CONFIG_DIR, "JSON files (*.json);;All files (*)"
+            self, "Load Config", config_dir(), "JSON files (*.json);;All files (*)"
         )
         if path:
             try:
@@ -2799,7 +2799,7 @@ class ConvertPage(QWidget):
         if self._config_path:
             default_path = self._config_path
         else:
-            default_path = os.path.join(DEFAULT_CONFIG_DIR, "config.json")
+            default_path = os.path.join(config_dir(), "config.json")
         os.makedirs(os.path.dirname(default_path), exist_ok=True)
 
         path, _ = QFileDialog.getSaveFileName(

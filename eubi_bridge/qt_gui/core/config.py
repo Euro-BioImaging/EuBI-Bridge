@@ -17,7 +17,13 @@ if _SERVER_DIR not in sys.path:
 
 import config_manager as _cm  # type: ignore
 
-DEFAULT_CONFIG_DIR = str(Path("~/.eubi_bridge").expanduser())
+def config_dir() -> str:
+    """The config folder, as EuBIBridge finds it: EUBI_CONFIG_DIR, else ~/.eubi_bridge.
+
+    Read when used, so a GUI started with its own config folder also opens and saves
+    configs and batches there (before, the dialogs always started in ~/.eubi_bridge).
+    """
+    return str(Path(os.environ.get("EUBI_CONFIG_DIR") or "~/.eubi_bridge").expanduser())
 
 
 def load_config(path: str | None = None) -> dict:
@@ -36,7 +42,7 @@ def save_config(react_data: dict, path: str | None = None) -> dict:
     import io
     from contextlib import redirect_stdout
 
-    resolved = _cm._resolve_configpath(path) or DEFAULT_CONFIG_DIR
+    resolved = _cm._resolve_configpath(path) or config_dir()
     buf = io.StringIO()
     with redirect_stdout(buf):
         _cm.action_save(resolved, json.dumps(react_data))
