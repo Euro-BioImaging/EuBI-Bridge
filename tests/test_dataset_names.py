@@ -115,3 +115,40 @@ def test_single_image_files_keep_their_file_names(tmp_path):
     assert dataset_names([str(tmp_path / "cells.ome.tif")]) == {}
     assert disambiguate_output_names([str(tmp_path / "cells.ome.tif")]) == {
         str(tmp_path / "cells.ome.tif"): "cells"}
+
+
+def test_a_gui_batch_of_companions_of_one_name_is_not_refused(tmp_path):
+    """Matthew's batch (eubi-gui, 2026-12-10): a row per Viventis position, every input
+    named ome-tiff.companion.ome, one output folder. The batch check compared file names
+    and refused every row after the first ('same output target as row 1'), though the
+    run names each output after its position. Rows are the same file only by their whole
+    path; that one stays refused. End to end: the table converts to one output each."""
+    pytest.importorskip("PyQt6")
+    from copy import deepcopy
+    from eubi_bridge.ebridge import EuBIBridge
+    from eubi_bridge.qt_gui.core.batch import BatchModel
+    import zarr
+    positions = ("well1-e1_Settings 1", "well1-e2_Settings 1", "well2-e1_Settings 1")
+    paths = [str(_viventis(tmp_path / "in" / pos, pos, value=10 * k))
+             for k, pos in enumerate(positions)]
+    out = str(tmp_path / "out")
+    cfg = {"cluster": {}, "reader": {}, "downscaling": {}, "metadata": {},
+           "concatenation": {},
+           "conversion": {"omeZarrVersion": "0.4", "dataType": "auto", "autoChunk": True,
+                          "targetChunkSizeMb": 32, "squeezeDimensions": False,
+                          "saveOmeXml": False, "overwrite": False}}
+    model = BatchModel()
+    model.set_baseline(deepcopy(cfg))
+    model.add(cfg, paths, out)
+    assert not [p for p in model.validate() if "same output target" in p]
+
+    EuBIBridge().to_zarr(model.to_table(), out, use_threading=True, verbose=False)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == sorted(
+        f"{pos}.ome.zarr" for pos in positions)
+    for k, pos in enumerate(positions):
+        level = np.asarray(zarr.open_group(os.path.join(out, f"{pos}.ome.zarr"), mode="r")["0"])
+        assert int(level.min()) == 10 * k
+
+    # the same file twice still writes one output twice
+    model.add(cfg, [paths[1]], out)
+    assert any("Row 4: same output target as row 2" in p for p in model.validate())

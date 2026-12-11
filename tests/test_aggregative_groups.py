@@ -173,10 +173,15 @@ class TestBatchValidationIsGroupAware:
         assert model.validate() == []
 
     def test_ungrouped_duplicates_are_still_caught(self, tmp_path):
+        model = self._model(tmp_path, [("z0.tif", None), ("z0.tif", None)])
+        assert any("overwrite" in p for p in model.validate())
+
+    def test_ungrouped_files_of_one_name_in_two_folders_are_accepted(self, tmp_path):
+        """The run names their outputs apart (disambiguate_output_names: A_z0, B_z0)."""
         (tmp_path / "A").mkdir()
         (tmp_path / "B").mkdir()
         model = self._model(tmp_path, [("A/z0.tif", None), ("B/z0.tif", None)])
-        assert any("overwrite" in p for p in model.validate())
+        assert model.validate() == []
 
 
 _DEFAULTS = {k: None for k in PER_GROUP_CONCAT_KEYS}

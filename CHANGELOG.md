@@ -131,6 +131,13 @@
   as "Image:0" and "Series 0" already did, so it keeps the companion's name
   (`TSeries-02282025-1111-071.ome.zarr`). Companions whose image or plate has a real
   name keep taking it.
+- **GUI batch: files of one name in different folders are no longer refused**: the
+  batch check compared the rows' file names, so a batch of Viventis positions, whose
+  companions are all called `ome-tiff.companion.ome`, failed with "Row 2: same output
+  target as row 1" for every row after the first, though the run names each output
+  after its position (since 0.4.0) or tells them apart by their folders. Rows now count
+  as the same file only by their whole path, so adding one file twice is still
+  refused.
 
 ## 0.4.3 (2026-11-30)
 
