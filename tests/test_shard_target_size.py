@@ -100,15 +100,31 @@ def test_an_object_store_output_gets_shards_within_its_memory_share(four_threads
 
 @pytest.mark.parametrize("conv", [{"compressor": "bz2"}, {"io_backend": "zarrista"}])
 def test_writes_that_assemble_whole_shards_get_smaller_ones(four_threads, conv, monkeypatch):
-    from dyna_zarr import io as dyna_io
+    import importlib
 
     from eubi_bridge.conversion.pyramid_path import _auto_shards
+    dyna_io = importlib.import_module("dyna_zarr.io")     # the module, not the io class
     monkeypatch.setattr(dyna_io, "_bounded_partial_writes", lambda: False, raising=False)
     arr = np.broadcast_to(np.uint16(0), (1, 1, 512, 4096, 4096))    # no memory
     chunks = (1, 1, 64, 64, 128)
     coefs = _auto_shards(arr, "tczyx", chunks, arr.dtype, _job(**conv), "/data/out.zarr",
                          400.0, 1, "out.zarr")
     assert _shard_mb(arr.shape, chunks, coefs, arr.dtype) <= 100
+
+
+def test_zarrista_with_bounded_writes_keeps_the_target(four_threads, monkeypatch):
+    """zarrista-bounded appends a shard chunk by chunk, so the target stays (the check
+    reads dyna_zarr.io the module: the package's `io` name is a class without it)."""
+    import importlib
+
+    from eubi_bridge.conversion.pyramid_path import _auto_shards
+    dyna_io = importlib.import_module("dyna_zarr.io")
+    monkeypatch.setattr(dyna_io, "_bounded_partial_writes", lambda: True, raising=False)
+    arr = np.broadcast_to(np.uint16(0), (1, 1, 512, 4096, 4096))    # no memory
+    chunks = (1, 1, 64, 64, 128)
+    coefs = _auto_shards(arr, "tczyx", chunks, arr.dtype, _job(io_backend="zarrista"),
+                         "/data/out.zarr", 400.0, 1, "out.zarr")
+    assert 900 < _shard_mb(arr.shape, chunks, coefs, arr.dtype) <= 1024
 
 
 def test_a_local_output_keeps_the_target(four_threads):

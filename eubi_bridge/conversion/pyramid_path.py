@@ -1705,11 +1705,19 @@ def _whole_shard_in_memory(arr, conv, target: str) -> Optional[str]:
     if conv.compressor not in _APPENDABLE_COMPRESSORS:
         return f"compressor {conv.compressor!r} is encoded one whole shard at a time"
     if conv.io_backend == "zarrista":
-        from dyna_zarr import io as dyna_io
-        bounded = getattr(dyna_io, "_bounded_partial_writes", None)
+        # the module: `from dyna_zarr import io` is the io namespace class, without it
+        bounded = getattr(_dyna_io_module(), "_bounded_partial_writes", None)
         if bounded is None or not bounded():
             return "io_backend='zarrista' without zarrista-bounded writes whole shards"
     return None
+
+
+def _dyna_io_module():
+    """The module dyna_zarr.io. `from dyna_zarr import io` gives the `io` namespace class
+    the package exports under that name, which lacks module-level helpers such as
+    _bounded_partial_writes."""
+    import importlib
+    return importlib.import_module("dyna_zarr.io")
 
 
 def _auto_shards(arr, axes, chunks, dtype, job, target, scene_budget_mb, scenes_at_once,
