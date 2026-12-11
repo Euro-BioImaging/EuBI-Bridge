@@ -351,6 +351,7 @@ class TestParameterCombinations:
             str(imagej_tiff_czyx),
             str(output),
             '--zarr_format', '3',
+            '--auto_shard', 'False',
             '--z_shard_coef', '2',
             '--y_shard_coef', '3',
             '--x_shard_coef', '3'
@@ -411,6 +412,7 @@ class TestParameterCombinations:
             '--auto_chunk', 'False',
             '--y_chunk', '64',
             '--x_chunk', '64',
+            '--auto_shard', 'False',
             '--y_shard_coef', '3',
             '--x_shard_coef', '3',
             '--n_layers', '3',

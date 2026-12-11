@@ -98,6 +98,14 @@ Click any command card below to expand its full parameter reference.
     </code></pre>
     </details>
 
+    <details>
+    <summary><code>--keep_folder_structure</code></summary>
+    <p><strong>Type:</strong>&nbsp; boolean flag</p>
+    <p><strong>Default:</strong>&nbsp; `False`</p>
+    <p><strong>Valid values:</strong>&nbsp; `--keep_folder_structure` to enable &nbsp;·&nbsp; `--keep_folder_structure False` to disable</p>
+    <p>Mirror the folders given as inputs (default False): each output goes to `<output_path>/<folder name>/<the folders below it>`, where its file was, instead of all into `output_path`. Files given one by one still go into `output_path`. A plate's output goes beside its folder; a joined output into the deepest folder its files share. The GUI sets it for checked folders.</p>
+    </details>
+
 
     </details>
 
@@ -373,12 +381,32 @@ Click any command card below to expand its full parameter reference.
     </details>
 
     <details>
+    <summary><code>--auto_shard</code></summary>
+    <p><strong>Type:</strong>&nbsp; boolean flag</p>
+    <p><strong>Default:</strong>&nbsp; `True`</p>
+    <p><strong>Valid values:</strong>&nbsp; `--auto_shard` to enable &nbsp;·&nbsp; `--auto_shard False` to disable</p>
+    <p>Auto-compute the shard shape to approximate `target_shard_mb`: whole chunks along z, y and x, never past the image (t and c stay at one chunk per shard). When `False`, the `*_shard_coef` values below are used. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --z_shard_coef 2 --y_shard_coef 4 --x_shard_coef 4
+    </code></pre>
+    </details>
+
+    <details>
+    <summary><code>--target_shard_mb</code></summary>
+    <p><strong>Type:</strong>&nbsp; `float`</p>
+    <p><strong>Default:</strong>&nbsp; `1024`</p>
+    <p><strong>Valid values:</strong>&nbsp; > 0.0</p>
+    <p>Target uncompressed shard size in MB when `auto_shard=True` (default 1024). Lowered where a whole shard is held in memory per thread (object-store outputs, dask-read sources), so the shards fit the conversion's memory.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --target_shard_mb 256
+    </code></pre>
+    </details>
+
+    <details>
     <summary><code>--time_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `1`</p>
     <p><strong>Valid values:</strong>&nbsp; ≥ 1</p>
-    <p>Shard size = chunk × coef for the time axis. Zarr v3 only — ignored for v2.</p>
-    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --time_shard_coef 1
+    <p>Shard size = chunk × coef for the time axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --time_shard_coef 1
     </code></pre>
     </details>
 
@@ -387,8 +415,8 @@ Click any command card below to expand its full parameter reference.
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `1`</p>
     <p><strong>Valid values:</strong>&nbsp; ≥ 1</p>
-    <p>Shard size = chunk × coef for the channel axis. Zarr v3 only — ignored for v2.</p>
-    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --channel_shard_coef 1
+    <p>Shard size = chunk × coef for the channel axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --channel_shard_coef 1
     </code></pre>
     </details>
 
@@ -397,8 +425,8 @@ Click any command card below to expand its full parameter reference.
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
     <p><strong>Valid values:</strong>&nbsp; ≥ 1</p>
-    <p>Shard size = chunk × coef for the z axis. Zarr v3 only — ignored for v2.</p>
-    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --z_shard_coef 5
+    <p>Shard size = chunk × coef for the z axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --z_shard_coef 5
     </code></pre>
     </details>
 
@@ -407,8 +435,8 @@ Click any command card below to expand its full parameter reference.
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
     <p><strong>Valid values:</strong>&nbsp; ≥ 1</p>
-    <p>Shard size = chunk × coef for the y axis. Zarr v3 only — ignored for v2.</p>
-    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --y_shard_coef 5
+    <p>Shard size = chunk × coef for the y axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --y_shard_coef 5
     </code></pre>
     </details>
 
@@ -417,8 +445,8 @@ Click any command card below to expand its full parameter reference.
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
     <p><strong>Valid values:</strong>&nbsp; ≥ 1</p>
-    <p>Shard size = chunk × coef for the x axis. Zarr v3 only — ignored for v2.</p>
-    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --x_shard_coef 5
+    <p>Shard size = chunk × coef for the x axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
+    <pre><code>eubi to_zarr /data/input /data/output --ome_zarr_version 0.5 --auto_shard False --x_shard_coef 5
     </code></pre>
     </details>
 
@@ -501,6 +529,13 @@ Click any command card below to expand its full parameter reference.
     <p>Overwrite existing output zarr if it already exists.</p>
     <pre><code>eubi to_zarr /data/input /data/output --overwrite
     </code></pre>
+    </details>
+
+    <details>
+    <summary><code>--zip_output</code></summary>
+    <p><strong>Type:</strong>&nbsp; `off` or `zip` or `ozx`</p>
+    <p><strong>Default:</strong>&nbsp; `off`</p>
+    <p>—</p>
     </details>
 
     <details>
