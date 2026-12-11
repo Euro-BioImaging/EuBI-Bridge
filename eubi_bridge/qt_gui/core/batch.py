@@ -75,8 +75,9 @@ _COUPLED_RIDERS: frozenset[str] = frozenset({"compressor_params"})
 # Keys that _build_kwargs() emits only conditionally but whose absence is
 # harmless, because another key the row *can* override already governs them.
 # ``target_chunk_mb`` is only read when ``auto_chunk`` is true, and ``auto_chunk``
-# is itself a per-row override, so inheriting a stale value changes nothing.
-_HARMLESS_WHEN_ABSENT = frozenset({"target_chunk_mb"})
+# is itself a per-row override, so inheriting a stale value changes nothing; the
+# same holds for ``target_shard_mb`` and ``auto_shard``.
+_HARMLESS_WHEN_ABSENT = frozenset({"target_chunk_mb", "target_shard_mb"})
 
 # Parameters that describe the run itself rather than any one conversion.  One
 # batch runs in a single process against a single cluster, so these can only ever
@@ -259,11 +260,19 @@ _PARAM_SPECS: tuple[ParamSpec, ...] = (
                       "Archive); ozx: X.ozx (NGFF RFC-9, OME-Zarr 0.5+). Local outputs only.",
               tab="Conversion", group="OME-Zarr Version and Sharding"),
     # Sharding exists only in zarr v3, which OME-Zarr 0.5, 0.6 and RFC 8 select; under
-    # 0.4 the writer has no shard concept at all, so the coefficients do nothing.
+    # 0.4 the writer has no shard concept at all, so the shard settings do nothing.
+    # Auto shard sizes the shards (target_shard_mb); the coefficients count without it.
+    ParamSpec("auto_shard", "Auto shard", "bool",
+              tab="Conversion", group="OME-Zarr Version and Sharding",
+              depends_on="ome_zarr_version", active_when=("0.5", "0.6", "rfc8")),
+    ParamSpec("target_shard_mb", "Target shard (MB)", "float", minimum=0.001,
+              maximum=1_000_000, tooltip="Only used when Auto shard is on.",
+              tab="Conversion", group="OME-Zarr Version and Sharding",
+              depends_on="auto_shard", active_when=True),
     *(ParamSpec(f"{ax}_shard_coef", f"Shard coef {ax}", "int", minimum=1,
-                maximum=1_000,
+                maximum=1_000, tooltip="Only used when Auto shard is off.",
                 tab="Conversion", group="OME-Zarr Version and Sharding",
-                depends_on="ome_zarr_version", active_when=("0.5", "0.6", "rfc8"))
+                depends_on="auto_shard", active_when=False)
       for ax in ("time", "channel", "z", "y", "x")),
     # Loose on the Conversion tab, with no group box on the form either.
     ParamSpec("dtype", "Data type", "choice",

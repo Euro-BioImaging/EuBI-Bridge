@@ -359,6 +359,54 @@ def autocompute_chunk_shape(
     return tuple(chunk_shape)
 
 
+def autocompute_shard_coefs(
+    array_shape: Tuple[int, ...],
+    chunk_shape: Tuple[int, ...],
+    axes: str,
+    target_shard_mb: float = 1024.0,
+    dtype: type = np.uint16,
+) -> Tuple[int, ...]:
+    """Chunks per shard along each axis, so that a shard holds about *target_shard_mb*
+    of uncompressed data and never more (at least one chunk).
+
+    Shards grow in whole chunks along z, y and x only, keeping their edges in pixels as
+    even as they can; t, c and any other axis stay at one chunk per shard, as the
+    automatic chunks do, so a reader of one time point or channel never fetches the
+    others. No shard grows past the image: an image smaller than the target is one
+    shard (in whole chunks)."""
+    if not (len(array_shape) == len(chunk_shape) == len(axes)):
+        raise ValueError("array_shape, chunk_shape and axes must have the same length.")
+    shape = [max(1, int(n)) for n in array_shape]
+    chunk_shape = [max(1, int(c)) for c in chunk_shape]
+    coefs = [1] * len(axes)
+    max_elements = int(float(target_shard_mb) * 1024 * 1024) // np.dtype(dtype).itemsize
+    # the most chunks an axis can take: the whole image along it
+    limit = [-(-n // c) for n, c in zip(shape, chunk_shape)]
+    spatial = [i for i, ax in enumerate(axes) if ax in "zyx"]
+
+    def edge(i, k):
+        """The shard's edge along axis i with k chunks, within the image: a shard
+        reaching past the image holds only what is in it."""
+        return min(chunk_shape[i] * k, shape[i])
+
+    def size(trial):
+        return int(np.prod([edge(i, k) for i, k in enumerate(trial)], dtype=np.int64))
+
+    while True:
+        # one more chunk along the axis whose shard edge is shortest, that can still
+        # grow and stays within the target; none: done
+        for i in sorted(spatial, key=lambda j: (edge(j, coefs[j]), -j)):
+            if coefs[i] >= limit[i]:
+                continue
+            trial = list(coefs)
+            trial[i] += 1
+            if size(trial) <= max_elements:
+                coefs = trial
+                break
+        else:
+            return tuple(coefs)
+
+
 def compute_chunk_batch(
     chunked_array,
     dtype: Union[np.dtype, str, type],

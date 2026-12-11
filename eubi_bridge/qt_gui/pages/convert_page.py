@@ -1022,9 +1022,32 @@ class ConvertPage(QWidget):
         shard_widget_layout = QVBoxLayout(self._shard_widget)
         shard_widget_layout.setContentsMargins(0, 0, 0, 0)
         shard_widget_layout.setSpacing(3)
+        self._auto_shard = QCheckBox("Auto Shard")
+        self._auto_shard.setChecked(True)
+        self._auto_shard.setToolTip(
+            "Choose the shard shape automatically: whole chunks along Z, Y and X,\n"
+            "up to about the target shard size (MB), never past the image.\n"
+            "Uncheck to give the chunks per shard along each axis yourself."
+        )
+        shard_widget_layout.addWidget(self._auto_shard)
+        self._target_shard_mb = QDoubleSpinBox()
+        self._target_shard_mb.setRange(1.0, 1_000_000.0)
+        self._target_shard_mb.setDecimals(0)
+        self._target_shard_mb.setSingleStep(128.0)
+        self._target_shard_mb.setValue(1024.0)
+        self._target_shard_mb.setToolTip(
+            "Desired uncompressed size (MB) of each shard file when Auto Shard is on.\n"
+            "Lowered for object-store outputs, which hold a whole shard in memory\n"
+            "per thread, so the shards fit the conversion's memory."
+        )
+        shard_widget_layout.addLayout(_form_row("Target Shard MB:", self._target_shard_mb))
+        self._manual_shard_widget = QWidget()
+        manual_shard_layout = QVBoxLayout(self._manual_shard_widget)
+        manual_shard_layout.setContentsMargins(0, 0, 0, 0)
+        manual_shard_layout.setSpacing(3)
         shard_label = QLabel("Shard Coefficients")
         shard_label.setStyleSheet("font-weight: bold; font-size: 12px; color: #aaa; margin-top: 4px;")
-        shard_widget_layout.addWidget(shard_label)
+        manual_shard_layout.addWidget(shard_label)
         self._shard_spins: dict[str, QSpinBox] = {}
         _shard_dim_tips = {
             "T": "Number of chunks along T grouped into one shard file.",
@@ -1043,7 +1066,16 @@ class ConvertPage(QWidget):
                 "requiring random-access reads within each shard file."
             )
             self._shard_spins[dim.lower()] = sp
-            shard_widget_layout.addLayout(_form_row(f"Shard {dim}:", sp))
+            manual_shard_layout.addLayout(_form_row(f"Shard {dim}:", sp))
+        shard_widget_layout.addWidget(self._manual_shard_widget)
+        self._manual_shard_widget.setVisible(False)
+        # as with chunks: automatic shards make the coefficients inert, so they go back
+        # to their defaults rather than carrying a value the writer ignores
+        self._auto_shard.toggled.connect(lambda c: (
+            self._target_shard_mb.setEnabled(c),
+            self._manual_shard_widget.setVisible(not c),
+            self._reset_manual_shards() if c else None,
+        ))
         fmt_layout.addWidget(self._shard_widget)
         self._shard_widget.setVisible(False)
 
@@ -1881,6 +1913,16 @@ class ConvertPage(QWidget):
             if spin is not None:
                 spin.setValue(value)
 
+    _MANUAL_SHARD_DEFAULTS = {"t": 1, "c": 1, "z": 3, "y": 3, "x": 3}
+
+    def _reset_manual_shards(self):
+        """Clear the shard coefficients once Auto Shard owns the shard shape (as
+        `_reset_manual_chunks` does for chunks)."""
+        for dim, value in self._MANUAL_SHARD_DEFAULTS.items():
+            spin = self._shard_spins.get(dim)
+            if spin is not None:
+                spin.setValue(value)
+
     def _update_batch_cluster_summary(self, *_):
         self._batch_cluster_summary.setText(
             _cluster_summary(self._ui_cluster_config()))
@@ -2551,6 +2593,9 @@ class ConvertPage(QWidget):
             self._chunk_spins[dim].setValue(conv.get(key, 96 if dim in ("z","y","x") else 1))
         for dim, key in [("t", "shardTime"), ("c", "shardChannel"), ("z", "shardZ"), ("y", "shardY"), ("x", "shardX")]:
             self._shard_spins[dim].setValue(conv.get(key, 3 if dim in ("z","y","x") else 1))
+        # after the coefficients: switching Auto Shard on resets them
+        self._target_shard_mb.setValue(float(conv.get("targetShardSizeMb", 1024.0)))
+        self._auto_shard.setChecked(bool(conv.get("autoShard", True)))
         for dim, key in [("t", "dimRangeTime"), ("c", "dimRangeChannel"), ("z", "dimRangeZ"), ("y", "dimRangeY"), ("x", "dimRangeX")]:
             self._range_edits[dim].setText(conv.get(key, ""))
 
@@ -2723,6 +2768,8 @@ class ConvertPage(QWidget):
                 "shardZ":       self._shard_spins["z"].value(),
                 "shardY":       self._shard_spins["y"].value(),
                 "shardX":       self._shard_spins["x"].value(),
+                "autoShard":            self._auto_shard.isChecked(),
+                "targetShardSizeMb":    self._target_shard_mb.value(),
                 "dimRangeTime":    self._range_edits["t"].text().strip(),
                 "dimRangeChannel": self._range_edits["c"].text().strip(),
                 "dimRangeZ":       self._range_edits["z"].text().strip(),
@@ -2898,15 +2945,18 @@ class ConvertPage(QWidget):
             if section in cfg:
                 _add_section(section, cfg[section])
 
-        # Conversion: hide individual chunk/shard sizes when autoChunk is on
+        # Conversion: hide the chunk sizes when autoChunk is on, and the shard
+        # coefficients when autoShard is on (the target size when it is off)
         if "conversion" in cfg:
             conv = cfg["conversion"]
             if conv.get("autoChunk"):
-                _CHUNK_KEYS = {
-                    "chunkTime", "chunkChannel", "chunkZ", "chunkY", "chunkX",
-                    "shardTime", "shardChannel", "shardZ", "shardY", "shardX",
-                }
+                _CHUNK_KEYS = {"chunkTime", "chunkChannel", "chunkZ", "chunkY", "chunkX"}
                 conv = {k: v for k, v in conv.items() if k not in _CHUNK_KEYS}
+            if conv.get("autoShard", True):
+                _SHARD_KEYS = {"shardTime", "shardChannel", "shardZ", "shardY", "shardX"}
+                conv = {k: v for k, v in conv.items() if k not in _SHARD_KEYS}
+            else:
+                conv = {k: v for k, v in conv.items() if k != "targetShardSizeMb"}
             _add_section("conversion", conv)
 
         # Downscaling: hide numLayers when autoDetectLayers is on
