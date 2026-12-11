@@ -138,6 +138,11 @@
   after its position (since 0.4.0) or tells them apart by their folders. Rows now count
   as the same file only by their whole path, so adding one file twice is still
   refused.
+- **The GUI's config dialogs follow `EUBI_CONFIG_DIR`**: the GUI already loaded its
+  config from that folder, but Load Config, Save Config, Load Batch and Save Batch
+  always opened in `~/.eubi_bridge`, so a config or batch saved there went to the
+  usual folder instead. They now open in the folder the variable names, as the
+  command line uses it.
 
 ## 0.4.3 (2026-11-30)
 
