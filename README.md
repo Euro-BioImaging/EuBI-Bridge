@@ -286,6 +286,11 @@ to choose the version. For OME-Zarr 0.5 (zarr version 3, which supports sharding
 eubi to_zarr multichannel_timeseries multichannel_timeseries_zarr --ome_zarr_version 0.5
 ```  
 
+Shards then hold about 1 GB of uncompressed data each: whole chunks along z, y and x,
+never past the image, so a smaller image is one shard. `--target_shard_mb` sets
+another size; `--auto_shard False` uses the chunks per shard given with
+`--z_shard_coef`, `--y_shard_coef` and so on instead.
+
 `--zarr_format` still works, but it is deprecated. Use `--ome_zarr_version` instead.
 
 Each output is an OME-Zarr folder named `<input name>.ome.zarr`. To write each output

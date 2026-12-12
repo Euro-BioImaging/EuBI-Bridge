@@ -236,7 +236,7 @@ Click any command card below to expand its full parameter reference.
     <summary><code>--target_chunk_mb</code></summary>
     <p><strong>Type:</strong>&nbsp; `float`</p>
     <p><strong>Default:</strong>&nbsp; `1`</p>
-    <p>Target chunk size in MB when auto_chunk is True. time_chunk / channel_chunk / z_chunk / y_chunk / x_chunk: Manual per-axis chunk sizes (used when auto_chunk is False). time_shard_coef / channel_shard_coef / z_shard_coef / y_shard_coef / x_shard_coef: Shard-to-chunk multipliers for Zarr v3 sharding (default 3 on spatial axes). time_range / channel_range / z_range / y_range / x_range: Crop ranges as `"start,stop"` strings applied before writing.</p>
+    <p>Target chunk size in MB when auto_chunk is True. time_chunk / channel_chunk / z_chunk / y_chunk / x_chunk: Manual per-axis chunk sizes (used when auto_chunk is False).</p>
     <pre><code># Target 4 MB uncompressed chunks when auto_chunk is on
     eubi configure conversion --target_chunk_mb 4.0
     </code></pre>
@@ -293,12 +293,33 @@ Click any command card below to expand its full parameter reference.
     </details>
 
     <details>
+    <summary><code>--auto_shard</code></summary>
+    <p><strong>Type:</strong>&nbsp; boolean flag</p>
+    <p><strong>Default:</strong>&nbsp; `True`</p>
+    <p><strong>Valid values:</strong>&nbsp; `--auto_shard` to enable &nbsp;·&nbsp; `--auto_shard False` to disable</p>
+    <p>Choose the Zarr v3 shard shape automatically, near `target_shard_mb` (default True): whole chunks along z, y and x, never past the image; t and c stay at one chunk per shard.</p>
+    <pre><code># Give the chunks per shard yourself instead of a target size
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --z_shard_coef 2 --y_shard_coef 4 --x_shard_coef 4
+    </code></pre>
+    </details>
+
+    <details>
+    <summary><code>--target_shard_mb</code></summary>
+    <p><strong>Type:</strong>&nbsp; `float`</p>
+    <p><strong>Default:</strong>&nbsp; `1024`</p>
+    <p>Target uncompressed shard size in MB when auto_shard is True (default 1024). Lowered where a writer holds a whole shard in memory per thread (object-store outputs, dask-read sources), so the shards fit the conversion's memory share. time_shard_coef / channel_shard_coef / z_shard_coef / y_shard_coef / x_shard_coef: Shard-to-chunk multipliers for Zarr v3 sharding, used when auto_shard is False (default 3 on spatial axes). time_range / channel_range / z_range / y_range / x_range: Crop ranges as `"start,stop"` strings applied before writing.</p>
+    <pre><code># Shards of about 256 MB uncompressed when auto_shard is on
+    eubi configure conversion --ome_zarr_version 0.5 --target_shard_mb 256
+    </code></pre>
+    </details>
+
+    <details>
     <summary><code>--time_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `1`</p>
-    <p>Shard size = chunk × coef for the time axis. Zarr v3 only — ignored for v2.</p>
+    <p>Shard size = chunk × coef for the time axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
     <pre><code># Shard = 1 × time chunk (no sharding on time axis)
-    eubi configure conversion --ome_zarr_version 0.5 --time_shard_coef 1
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --time_shard_coef 1
     </code></pre>
     </details>
 
@@ -306,9 +327,9 @@ Click any command card below to expand its full parameter reference.
     <summary><code>--channel_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `1`</p>
-    <p>Shard size = chunk × coef for the channel axis. Zarr v3 only — ignored for v2.</p>
+    <p>Shard size = chunk × coef for the channel axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
     <pre><code># Shard = 1 × channel chunk
-    eubi configure conversion --ome_zarr_version 0.5 --channel_shard_coef 1
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --channel_shard_coef 1
     </code></pre>
     </details>
 
@@ -316,9 +337,9 @@ Click any command card below to expand its full parameter reference.
     <summary><code>--z_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
-    <p>Shard size = chunk × coef for the z axis. Zarr v3 only — ignored for v2.</p>
+    <p>Shard size = chunk × coef for the z axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
     <pre><code># Shard = 5 × z chunk on the z axis
-    eubi configure conversion --ome_zarr_version 0.5 --z_shard_coef 5
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --z_shard_coef 5
     </code></pre>
     </details>
 
@@ -326,9 +347,9 @@ Click any command card below to expand its full parameter reference.
     <summary><code>--y_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
-    <p>Shard size = chunk × coef for the y axis. Zarr v3 only — ignored for v2.</p>
+    <p>Shard size = chunk × coef for the y axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
     <pre><code># Shard = 5 × y chunk on the y axis
-    eubi configure conversion --ome_zarr_version 0.5 --y_shard_coef 5
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --y_shard_coef 5
     </code></pre>
     </details>
 
@@ -336,9 +357,9 @@ Click any command card below to expand its full parameter reference.
     <summary><code>--x_shard_coef</code></summary>
     <p><strong>Type:</strong>&nbsp; `int`</p>
     <p><strong>Default:</strong>&nbsp; `3`</p>
-    <p>Shard size = chunk × coef for the x axis. Zarr v3 only — ignored for v2.</p>
+    <p>Shard size = chunk × coef for the x axis. Applies only when `auto_shard=False`. Zarr v3 only — ignored for v2.</p>
     <pre><code># Shard = 5 × x chunk on the x axis
-    eubi configure conversion --ome_zarr_version 0.5 --x_shard_coef 5
+    eubi configure conversion --ome_zarr_version 0.5 --auto_shard False --x_shard_coef 5
     </code></pre>
     </details>
 
@@ -424,6 +445,13 @@ Click any command card below to expand its full parameter reference.
     <pre><code># Allow overwriting an existing OME-Zarr at the output path
     eubi configure conversion --overwrite
     </code></pre>
+    </details>
+
+    <details>
+    <summary><code>--zip_output</code></summary>
+    <p><strong>Type:</strong>&nbsp; `str`</p>
+    <p><strong>Default:</strong>&nbsp; `off`</p>
+    <p>Write each output straight into a zip: `'off'` (default: an OME-Zarr folder `X.ome.zarr`), `'zip'` (`X.ome.zarr.zip` holding `X.ome.zarr/`, as the BioImage Archive asks) or `'ozx'` (`X.ozx`, NGFF RFC-9, a draft: OME-Zarr 0.5 or newer). No folder is written first; a zip is `X.ome.zarr.zip.part` until it is complete. Local outputs only.</p>
     </details>
 
     <details>

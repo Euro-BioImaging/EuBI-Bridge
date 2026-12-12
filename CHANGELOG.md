@@ -29,6 +29,21 @@
   becomes a regular dependency.
 
 ### Changed
+- **Zarr v3 shards are sized automatically, about 1 GB each** (`--auto_shard`,
+  `--target_shard_mb`, default `True` and 1024): a shard takes as many whole chunks
+  along z, y and x as make about `target_shard_mb` of uncompressed data, its edges as
+  even as the chunks allow and never past the image, so an image smaller than the
+  target is one shard. Time points and channels stay one chunk per shard. Before, a
+  shard was 3 x 3 x 3 chunks (about 27 MB with the 1 MB chunks), which made many small
+  files for big images. Where a whole shard is held in memory per thread (an
+  object-store output, a dask-read source, a compressor dyna-zarr cannot append
+  chunk by chunk, or `io_backend='zarrista'` without zarrista-bounded), the target is
+  lowered to the conversion's memory share per thread, and the log says so. The
+  `*_shard_coef` settings now count with `--auto_shard False`. A config file from
+  before keeps its shard coefficients if they were not the old defaults (it gets
+  `auto_shard: false`, and a line says so). The GUI's Auto Shard and Target Shard MB
+  sit with the shard coefficients, and the batch has their columns. Only outputs in
+  OME-Zarr 0.5 or newer have shards; eubi-bridge still writes 0.4 by default.
 - **A range on a plate is refused** (decision E-11): a plate is written whole, and one
   region for every field of every well is rarely what is meant. The message says to
   add `--as_plate False` (in a batch: `Write as NGFF plate` off) to crop its images,
@@ -59,6 +74,13 @@
   was written and thrown away, then built again for each field; it now carries the
   field's acquisition block, as an image's does. Fields of one shape share one built
   document, filled in with their names.
+- **A memory share too small for dyna's smallest write warns instead of failing**:
+  the memory budget eubi gives each write is its own share of the run's memory, never
+  a number the user gave dyna. With dyna-zarr 0.2.0 or later, a share too small for
+  dyna's smallest write raised `MemoryBudgetError` and stopped the conversion; eubi now
+  writes inside dyna's soft budget, so dyna warns and writes with the smallest amount
+  it needs, as eubi already does for a scene share below 64 MB. With dyna-zarr before
+  0.2.0 (the current pin), nothing changes: dyna only warned there.
 
 ### Fixed
 - **LIF on the standard reader: right planes in tile scans over time**: the full install
