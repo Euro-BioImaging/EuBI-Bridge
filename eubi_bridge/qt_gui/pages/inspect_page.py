@@ -440,33 +440,18 @@ class InspectPage(QWidget):
     # ── Pixel size helpers ────────────────────────────────────────────────────
 
     def _read_pixel_sizes(self, path: str) -> list[dict]:
+        """The first level's pixel size and unit per axis, read by ome-zarr-pyramid as
+        the viewer reads the store (the same cached Pyramid), so every NGFF version
+        counts: NGFF 0.6 keeps the axes under coordinateSystems and the scale inside a
+        sequence, which the 0.4 / 0.5 layout read here before did not find (every
+        axis then showed 1 with no unit, and saving would have written that)."""
         try:
-            for fname in [".zattrs", "zarr.json"]:
-                data = _read_store_json(path, fname)
-                if data is None:
-                    continue
-                attrs = data.get("attributes", data)
-                ome   = attrs.get("ome", attrs)
-                ms_list = ome.get("multiscales", attrs.get("multiscales", []))
-                if not ms_list:
-                    continue
-                ms = ms_list[0]
-                axes = ms.get("axes", [])
-                datasets = ms.get("datasets", [])
-                if not datasets:
-                    continue
-                ct = datasets[0].get("coordinateTransformations", [])
-                for xform in ct:
-                    if xform.get("type") == "scale":
-                        scales = xform.get("scale", [])
-                        return [
-                            {
-                                "axis":  ax.get("name", "?"),
-                                "value": float(s),
-                                "unit":  ax.get("unit"),
-                            }
-                            for ax, s in zip(axes, scales)
-                        ]
+            meta = pyramid_cache.get(path).meta
+            scales = meta.get_scale(meta.resolution_paths[0])
+            return [
+                {"axis": ax, "value": float(s), "unit": unit}
+                for ax, s, unit in zip(meta.axis_order, scales, meta.unit_list)
+            ]
         except Exception:
             pass
         # Fallback

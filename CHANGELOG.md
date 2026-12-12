@@ -138,6 +138,12 @@
   after its position (since 0.4.0) or tells them apart by their folders. Rows now count
   as the same file only by their whole path, so adding one file twice is still
   refused.
+- **The Inspect page shows the pixel sizes of NGFF 0.6 stores**: it read the axes and
+  scales in the 0.4 / 0.5 layout only, while NGFF 0.6 keeps the axes under
+  `coordinateSystems` and the scale inside a `sequence` transformation. A 0.6 store
+  therefore showed every axis as 1 with no unit, and saving the pixel sizes there would
+  have written those values. The page now reads them through ome-zarr-pyramid, as the
+  viewer reads the store. The files eubi wrote were correct throughout.
 
 ## 0.4.3 (2026-11-30)
 
