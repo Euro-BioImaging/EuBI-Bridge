@@ -440,3 +440,31 @@ def test_open_log_folder_shows_the_run_logs(page, tmp_path, monkeypatch):
     button.click()
     assert [Path(u.toLocalFile()) for u in opened] == [tmp_path / "cfg" / "logs"]
     assert (tmp_path / "cfg" / "logs").is_dir()
+
+
+def test_the_config_and_batch_dialogs_start_in_the_config_folder(page, tmp_path, monkeypatch):
+    """EUBI_CONFIG_DIR moves the GUI's config folder as it moves the command line's:
+    Load / Save Config and Load / Save Batch open there, not in ~/.eubi_bridge."""
+    from eubi_bridge.qt_gui.pages import convert_page
+    folder = tmp_path / "cfg"
+    monkeypatch.setenv("EUBI_CONFIG_DIR", str(folder))
+    started = {}
+
+    def dialog(parent, title, start, *args):
+        started[title] = Path(start)
+        return "", ""                           # cancelled
+
+    monkeypatch.setattr(convert_page.QFileDialog, "getOpenFileName", dialog)
+    monkeypatch.setattr(convert_page.QFileDialog, "getSaveFileName", dialog)
+    page._on_load_config()
+    page._config_path = ""                      # no config file chosen yet
+    page._on_save_config()
+    page._batch.add(page._ui_to_config(), [str(tmp_path / "a.tif")], str(tmp_path / "out"))
+    page._on_batch_save()                       # makes the batches folder
+    page._on_batch_load()
+    assert started == {
+        "Load Config": folder,
+        "Save Config": folder / "config.json",
+        "Save Batch": folder / "batches" / convert_page.DEFAULT_BATCH_NAME,
+        "Load Batch": folder / "batches",
+    }

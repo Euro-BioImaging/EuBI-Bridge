@@ -1670,6 +1670,10 @@ def _write(pyr, output_path: str, job, *, scene_budget_mb: float, region_size_mb
                          dtype, conv.target_chunk_mb)
     shards = parse_shard_coefs(shim, job)
     target, storage_options = _ozp_target_args(output_path)
+    if conv.auto_shard and int(pyr.meta.zarr_format) == 3:
+        shards = _auto_shards(arr, axes, chunks[0] if isinstance(chunks, dict) else chunks,
+                              dtype, job, target, scene_budget_mb, scenes_at_once,
+                              output_path)
     logger.info(f"{output_path}: writing, chunks {chunks}")
     # a dask level (the older readers' bioio / IMS / H5 arrays) is written by dask's own
     # scheduler: no memory budget (dyna refuses one for it), and bioformats_threads caps
@@ -1681,6 +1685,67 @@ def _write(pyr, output_path: str, job, *, scene_budget_mb: float, region_size_mb
         _write_pyramid(pyr, target, storage_options, conv, clus, chunks, shards, dtype, arr,
                        region_size_mb, budget, job, xml, image_only=image_only,
                        scenes_at_once=scenes_at_once)
+
+
+#: compressors dyna-zarr's own shard writer encodes chunk by chunk (dyna's
+#: _shard_assembly_ok): with others a whole shard is assembled in memory
+_APPENDABLE_COMPRESSORS = (None, "none", "blosc", "zstd", "gzip")
+
+
+def _whole_shard_in_memory(arr, conv, target: str) -> Optional[str]:
+    """Why the writer would hold a whole shard in memory per thread for this output, or
+    None when it appends big shards chunk by chunk (dyna-zarr 0.1.3+: local zarr v3
+    with TensorStore, blosc / zstd / gzip / no compression; zarrista with
+    zarrista-bounded)."""
+    from eubi_bridge.core.output_store import _is_dask
+    if "://" in str(target):
+        return "an object-store output takes a shard in one piece"
+    if _is_dask(arr):
+        return "a dask-read source is written one whole shard per thread"
+    if conv.compressor not in _APPENDABLE_COMPRESSORS:
+        return f"compressor {conv.compressor!r} is encoded one whole shard at a time"
+    if conv.io_backend == "zarrista":
+        # the module: `from dyna_zarr import io` is the io namespace class, without it
+        bounded = getattr(_dyna_io_module(), "_bounded_partial_writes", None)
+        if bounded is None or not bounded():
+            return "io_backend='zarrista' without zarrista-bounded writes whole shards"
+    return None
+
+
+def _dyna_io_module():
+    """The module dyna_zarr.io. `from dyna_zarr import io` gives the `io` namespace class
+    the package exports under that name, which lacks module-level helpers such as
+    _bounded_partial_writes."""
+    import importlib
+    return importlib.import_module("dyna_zarr.io")
+
+
+def _auto_shards(arr, axes, chunks, dtype, job, target, scene_budget_mb, scenes_at_once,
+                 output_path) -> tuple:
+    """The shard coefficients of ``auto_shard``: about ``target_shard_mb`` per shard
+    (array_utils.autocompute_shard_coefs). Where the writer holds a whole shard in memory
+    per thread (_whole_shard_in_memory), the target is lowered to the conversion's
+    memory share per thread, so the shards fit it."""
+    from eubi_bridge.conversion.conversion_worker import _threads_per_scene
+    from eubi_bridge.utils.array_utils import autocompute_shard_coefs
+    conv = job.conversion
+    target_mb = float(conv.target_shard_mb)
+    why = _whole_shard_in_memory(arr, conv, target)
+    if why is not None and scene_budget_mb:
+        threads = max(1, _threads_per_scene(job.cluster) // max(1, int(scenes_at_once or 1)))
+        per_thread = float(scene_budget_mb) / threads
+        if per_thread < target_mb:
+            logger.info(f"{output_path}: shards of about {per_thread:.0f} MB instead of "
+                        f"target_shard_mb={target_mb:g}: {why}, and the conversion's "
+                        f"memory share is {float(scene_budget_mb):.0f} MB for {threads} "
+                        f"thread(s)")
+            target_mb = per_thread
+    coefs = autocompute_shard_coefs(arr.shape, chunks, axes, target_mb, dtype)
+    shard_mb = (float(np.prod([min(c * k, n) for c, k, n in zip(chunks, coefs, arr.shape)],
+                              dtype=np.int64)) * np.dtype(dtype).itemsize / 2**20)
+    logger.info(f"{output_path}: shards of {coefs} chunks (about {shard_mb:.0f} MB "
+                f"uncompressed)")
+    return coefs
 
 
 def _system_for_output(pyr):

@@ -291,6 +291,7 @@ def _build_kwargs(config: dict) -> dict:
         "z_shard_coef":             conv_config.get("shardZ", 1),
         "y_shard_coef":             conv_config.get("shardY", 1),
         "x_shard_coef":             conv_config.get("shardX", 1),
+        "auto_shard":               conv_config.get("autoShard", True),
         "time_range":               _parse_range(conv_config.get("dimRangeTime", "")),
         "channel_range":            _parse_range(conv_config.get("dimRangeChannel", "")),
         "z_range":                  _parse_range(conv_config.get("dimRangeZ", "")),
@@ -329,6 +330,8 @@ def _build_kwargs(config: dict) -> dict:
 
     if conv_config.get("autoChunk", True):
         kwargs["target_chunk_mb"] = conv_config.get("targetChunkSizeMb", 32)
+    if conv_config.get("autoShard", True):
+        kwargs["target_shard_mb"] = conv_config.get("targetShardSizeMb", 1024)
 
     # Concatenation settings ride along so a batch row can carry them: a table
     # groups rows with 'aggregative_group' and each group may concatenate along

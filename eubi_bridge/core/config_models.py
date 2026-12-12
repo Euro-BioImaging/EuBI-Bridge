@@ -808,6 +808,11 @@ class ConversionConfig(BaseModel):
     z_chunk: int = Field(default=96, ge=1)
     y_chunk: int = Field(default=96, ge=1)
     x_chunk: int = Field(default=96, ge=1)
+    # Zarr v3 shards: with auto_shard, as many chunks per shard along z, y and x as
+    # make about target_shard_mb (uncompressed; array_utils.autocompute_shard_coefs);
+    # without it, the *_shard_coef values below
+    auto_shard: bool = True
+    target_shard_mb: float = Field(default=1024.0, gt=0.0)
     time_shard_coef: int = Field(default=1, ge=1)
     channel_shard_coef: int = Field(default=1, ge=1)
     z_shard_coef: int = Field(default=3, ge=1)

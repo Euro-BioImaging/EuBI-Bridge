@@ -171,11 +171,13 @@ These are stored in the configuration file but can also be supplied directly to 
 | `--z_chunk`            | `int`  | Output Zarr chunk size in the z dimension                |
 | `--y_chunk`            | `int`  | Output Zarr chunk size in the y dimension                |
 | `--x_chunk`            | `int`  | Output Zarr chunk size in the x dimension                |
-| `--time_shard_coef`    | `int`  | Sharding coefficient for the time dimension              |
-| `--channel_shard_coef` | `int`  | Sharding coefficient for the channel dimension           |
-| `--z_shard_coef`       | `int`  | Sharding coefficient for the z dimension                 |
-| `--y_shard_coef`       | `int`  | Sharding coefficient for the y dimension                 |
-| `--x_shard_coef`       | `int`  | Sharding coefficient for the x dimension                 |
+| `--auto_shard`         | `bool` | Choose the shard shape automatically, near `--target_shard_mb` (default `True`): whole chunks along z, y and x, never past the image; `False` uses the `*_shard_coef` values below. OME-Zarr 0.5 and newer (Zarr v3) only |
+| `--target_shard_mb`    | `float` | Target uncompressed shard size in MB with `--auto_shard` (default 1024). Lowered where a whole shard is held in memory per thread (object-store outputs, dask-read sources), so the shards fit the conversion's memory |
+| `--time_shard_coef`    | `int`  | Chunks per shard along the time dimension, with `--auto_shard False` |
+| `--channel_shard_coef` | `int`  | Chunks per shard along the channel dimension, with `--auto_shard False` |
+| `--z_shard_coef`       | `int`  | Chunks per shard along the z dimension, with `--auto_shard False` |
+| `--y_shard_coef`       | `int`  | Chunks per shard along the y dimension, with `--auto_shard False` |
+| `--x_shard_coef`       | `int`  | Chunks per shard along the x dimension, with `--auto_shard False` |
 | `--time_range`         | `int`  | Range of pixels to crop in the time dimension            |
 | `--channel_range`      | `int`  | Range of pixels to crop in the channel dimension         |
 | `--z_range`            | `int`  | Range of pixels to crop in the z dimension               |

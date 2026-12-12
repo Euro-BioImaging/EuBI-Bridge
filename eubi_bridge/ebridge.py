@@ -351,6 +351,8 @@ class ConfigManager:
             z_chunk=96,
             y_chunk=96,
             x_chunk=96,
+            auto_shard=True,
+            target_shard_mb=1024,
             time_shard_coef=1,
             channel_shard_coef=1,
             z_shard_coef=3,
@@ -486,6 +488,8 @@ class ConfigManager:
             # before the backfill, which would add the marker to an old file
             if self._adopt_index_defaults(config):
                 dirty = True
+            if self._adopt_shard_default(config):
+                dirty = True
             if self._adopt_mosaic_default(config):
                 dirty = True
             for section, defaults in self._ROOT_DEFAULTS.items():
@@ -562,6 +566,31 @@ class ConfigManager:
             logger.warning(f"{self._get_json_path()}: as_mosaic changed from False to True: "
                            "eubi-bridge now stitches a file's tiles into one image by default. "
                            "Set it to False to write each tile as a store of its own.")
+        return True
+
+    #: The shard coefficients every config file held before auto_shard (0.5.0)
+    _OLD_SHARD_COEFS = {'time_shard_coef': 1, 'channel_shard_coef': 1, 'z_shard_coef': 3,
+                        'y_shard_coef': 3, 'x_shard_coef': 3}
+
+    def _adopt_shard_default(self, config: dict) -> bool:
+        """Once per config file, before the backfill: shards are sized automatically
+        (auto_shard, about target_shard_mb) since 0.5.0. A file from before holds the
+        shard coefficients; at the old defaults they were saved on the first run and not
+        chosen, so the backfill's auto_shard=True takes over. Other values were chosen:
+        auto_shard=False keeps them, and a line says so."""
+        conv = config.get('conversion')
+        if not isinstance(conv, dict) or 'auto_shard' in conv:
+            return False
+        chosen = {k: conv[k] for k, old in self._OLD_SHARD_COEFS.items()
+                  if k in conv and conv[k] != old}
+        if not chosen:
+            return False
+        conv['auto_shard'] = False
+        logger.warning(
+            f"{self._get_json_path()}: auto_shard set to False to keep the shard "
+            f"coefficients set here ({', '.join(f'{k}={v}' for k, v in chosen.items())}). "
+            f"eubi-bridge now sizes shards automatically, near target_shard_mb (1024 MB); "
+            f"set auto_shard to True for that.")
         return True
 
     #: Settings that no longer have any effect, removed from a config on load.
@@ -737,6 +766,8 @@ class ConfigManager:
                              z_chunk: int = 'default',
                              y_chunk: int = 'default',
                              x_chunk: int = 'default',
+                             auto_shard: bool = 'default',
+                             target_shard_mb: float = 'default',
                              time_shard_coef: int = 'default',
                              channel_shard_coef: int = 'default',
                              z_shard_coef: int = 'default',
@@ -1295,6 +1326,8 @@ class ConfigureGroup:
                    z_chunk: int = 'default',
                    y_chunk: int = 'default',
                    x_chunk: int = 'default',
+                   auto_shard: bool = 'default',
+                   target_shard_mb: float = 'default',
                    time_shard_coef: int = 'default',
                    channel_shard_coef: int = 'default',
                    z_shard_coef: int = 'default',
@@ -1333,8 +1366,16 @@ class ConfigureGroup:
             target_chunk_mb: Target chunk size in MB when auto_chunk is True.
             time_chunk / channel_chunk / z_chunk / y_chunk / x_chunk:
                 Manual per-axis chunk sizes (used when auto_chunk is False).
+            auto_shard: Choose the Zarr v3 shard shape automatically, near
+                ``target_shard_mb`` (default True): whole chunks along z, y and x, never
+                past the image; t and c stay at one chunk per shard.
+            target_shard_mb: Target uncompressed shard size in MB when auto_shard is
+                True (default 1024). Lowered where a writer holds a whole shard in
+                memory per thread (object-store outputs, dask-read sources), so the
+                shards fit the conversion's memory share.
             time_shard_coef / channel_shard_coef / z_shard_coef / y_shard_coef / x_shard_coef:
-                Shard-to-chunk multipliers for Zarr v3 sharding (default 3 on spatial axes).
+                Shard-to-chunk multipliers for Zarr v3 sharding, used when auto_shard
+                is False (default 3 on spatial axes).
             time_range / channel_range / z_range / y_range / x_range:
                 Crop ranges as ``"start,stop"`` strings applied before writing.
             compressor: Compression codec — ``'blosc'`` (default), ``'gzip'``,

@@ -133,16 +133,32 @@ def test_clearing_is_per_row(qapp, model):
 def test_choice_parent_toggles_dependants(qapp, model):
     """ome_zarr_version is a choice, not a bool — the wiring must handle both."""
     from eubi_bridge.qt_gui.widgets.batch_cell_editor import BatchCellEditor
-    dlg = BatchCellEditor(model, [0], ["ome_zarr_version", "z_shard_coef"])
+    dlg = BatchCellEditor(model, [0], ["ome_zarr_version", "auto_shard"])
     dlg._fields["ome_zarr_version"].editor.setCurrentText("0.4")
-    assert dlg._fields["z_shard_coef"].inactive
+    assert dlg._fields["auto_shard"].inactive
     dlg._fields["ome_zarr_version"].editor.setCurrentText("0.5")
-    assert not dlg._fields["z_shard_coef"].inactive
+    assert not dlg._fields["auto_shard"].inactive
     for version in ("0.6", "rfc8"):
         dlg._fields["ome_zarr_version"].editor.setCurrentText(version)
-        assert not dlg._fields["z_shard_coef"].inactive, version
+        assert not dlg._fields["auto_shard"].inactive, version
     dlg._fields["ome_zarr_version"].editor.setCurrentText("0.4")
-    assert dlg._fields["z_shard_coef"].inactive
+    assert dlg._fields["auto_shard"].inactive
+
+
+def test_shard_settings_follow_the_version_and_auto_shard(qapp, model):
+    """The shard coefficients count with a zarr v3 version and Auto shard off; the
+    target shard size with Auto shard on (a chain: version -> auto_shard -> both)."""
+    from eubi_bridge.qt_gui.widgets.batch_cell_editor import BatchCellEditor
+    dlg = BatchCellEditor(model, [0], ["ome_zarr_version", "auto_shard",
+                                       "target_shard_mb", "z_shard_coef"])
+    fields = dlg._fields
+    fields["ome_zarr_version"].editor.setCurrentText("0.5")
+    fields["auto_shard"].editor.setCurrentText("True")
+    assert not fields["target_shard_mb"].inactive and fields["z_shard_coef"].inactive
+    fields["auto_shard"].editor.setCurrentText("False")
+    assert fields["target_shard_mb"].inactive and not fields["z_shard_coef"].inactive
+    fields["ome_zarr_version"].editor.setCurrentText("0.4")
+    assert fields["target_shard_mb"].inactive and fields["z_shard_coef"].inactive
 
 
 def test_unshown_parameters_can_be_added(qapp, model):

@@ -572,10 +572,11 @@ class TestAutoSentinel:
 
 
 class TestShardDependency:
-    """Sharding exists only in zarr v3, which OME-Zarr 0.5 selects."""
+    """Sharding exists only in zarr v3, which OME-Zarr 0.5 selects. Auto shard sizes
+    the shards there (target_shard_mb); the coefficients count with it off."""
 
-    def _model(self, version):
-        cfg = _config(omeZarrVersion=version)
+    def _model(self, version, auto_shard=False):
+        cfg = _config(omeZarrVersion=version, autoShard=auto_shard)
         model = BatchModel(full=True)
         model.set_baseline(deepcopy(cfg))
         model.add(cfg, ["a.tif"], "/out")
@@ -585,26 +586,40 @@ class TestShardDependency:
     def test_shards_inert_under_0_4(self, axis):
         model = self._model("0.4")
         assert model.is_inert(model.rows[0], f"{axis}_shard_coef")
+        assert model.is_inert(model.rows[0], "auto_shard")
 
     @pytest.mark.parametrize("axis", ["time", "channel", "z", "y", "x"])
     def test_shards_live_under_0_5(self, axis):
         model = self._model("0.5")
         assert not model.is_inert(model.rows[0], f"{axis}_shard_coef")
+        assert model.is_inert(model.rows[0], "target_shard_mb")
 
     @pytest.mark.parametrize("version", ["0.6", "rfc8"])
     def test_shards_live_under_the_other_zarr_v3_versions(self, version):
         model = self._model(version)
         assert not model.is_inert(model.rows[0], "z_shard_coef")
 
+    @pytest.mark.parametrize("version", ["0.5", "0.6", "rfc8"])
+    def test_auto_shard_makes_the_coefficients_inert(self, version):
+        model = self._model(version, auto_shard=True)
+        assert model.is_inert(model.rows[0], "z_shard_coef")
+        assert not model.is_inert(model.rows[0], "target_shard_mb")
+
+    def test_target_shard_mb_inert_under_0_4(self):
+        model = self._model("0.4", auto_shard=True)
+        assert model.is_inert(model.rows[0], "target_shard_mb")
+
     def test_parent_is_reported(self):
-        assert BatchModel().parent_switch("z_shard_coef") == "ome_zarr_version"
+        assert BatchModel().parent_switch("z_shard_coef") == "auto_shard"
+        assert BatchModel().parent_switch("target_shard_mb") == "auto_shard"
+        assert BatchModel().parent_switch("auto_shard") == "ome_zarr_version"
 
     def test_non_bool_active_when_is_supported(self):
         """The dependency is on a choice value, not a boolean switch."""
-        assert spec_for("z_shard_coef").active_when == ("0.5", "0.6", "rfc8")
+        assert spec_for("auto_shard").active_when == ("0.5", "0.6", "rfc8")
 
     def test_per_row_shard_inertness(self):
-        cfg = _config(omeZarrVersion="0.4")
+        cfg = _config(omeZarrVersion="0.4", autoShard=False)
         model = BatchModel()
         model.set_baseline(deepcopy(cfg))
         model.add(cfg, ["a.tif", "b.tif"], "/out")
