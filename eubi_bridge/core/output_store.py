@@ -85,23 +85,11 @@ def store_exists(path) -> bool:
     """
     if not _is_remote_path(path):
         return os.path.exists(path)
+    from eubi_bridge.utils.storage_utils import anonymous_store, key_exists
     try:
-        import s3fs
-    except ImportError:
-        return False
-    text = str(path)
-    endpoint = 'https://' + text.replace('https://', '').split('/')[0]
-    relpath = text[len(endpoint):].lstrip('/')
-    try:
-        fs = s3fs.S3FileSystem(
-            anon=True,
-            client_kwargs={'endpoint_url': endpoint},
-            endpoint_url=endpoint,
-        )
-        fs.invalidate_cache()
-        # A zarr store is a key prefix, not an object: exists() alone is False
-        # for a prefix on some backends, so a non-empty listing counts too.
-        return bool(fs.exists(relpath)) or bool(fs.ls(relpath, detail=False))
+        store, _, key = anonymous_store(path)
+        # A zarr store is a key prefix, not an object: a non-empty listing counts too.
+        return key_exists(store, key)
     except Exception:
         # Never let a probe failure masquerade as "already exists" and block a
         # legitimate conversion; the writer still raises if it truly collides.
@@ -202,7 +190,7 @@ def _ozp_target_args(output_path):
     """``(path, storage_options)`` for ome_zarr_pyramid.
 
     eubi-bridge addresses object storage as ``https://<endpoint>/<bucket>/<key>`` and
-    reads/writes it anonymously (s3fs ``anon=True``). ome_zarr_pyramid's dyna engine
+    reads/writes it anonymously (unsigned requests). ome_zarr_pyramid's dyna engine
     takes ``s3://<bucket>/<key>`` plus obstore options: the same endpoint, unsigned
     requests (anonymous) and path-style addressing (bucket in the path, as in the URL).
     Local paths pass through.

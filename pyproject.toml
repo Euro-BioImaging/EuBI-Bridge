@@ -39,7 +39,7 @@ dependencies = [
     "pydantic>=2.11.7",
     "pylibczirw>=0.0.0",
     "PyQt6>=6.6.0,<=6.9.1",
-    "s3fs>=0.0.0",
+    "obstore>=0.11",                 # object stores: GUI browsing, output checks
     "tensorstore>=0.1.86",
     "tifffile>=2025.5.21,<2026",
     "xarray>=0.0.0",
@@ -70,7 +70,8 @@ flow     = ["eubi-flow>=0.1.2b8"]
 annotate = ["eubi-annotate>=0.1.2b8"]
 deep     = ["eubi-deep>=0.1.2b8"]
 docs     = ["mkdocs-material>=9.5", "pymdown-extensions>=10.0"]
-test     = ["pytest>=7.0", "pytest-cov>=4.0"]
+# moto: an in-process S3 server for the object-store tests (tests/test_object_store.py)
+test     = ["pytest>=7.0", "pytest-cov>=4.0", "moto[server]>=5"]
 # the GPU viewer in the Inspect page (micro-glancer); without it, the classic viewer.
 # Also in eubi-bridge-lite ([tool.eubi-bridge.lite.optional-dependencies]).
 viewer   = ["micro-glancer[qt]>=0.0.1,<0.1"]
@@ -114,7 +115,7 @@ dependencies = [
     "psutil>=7.0.0",
     "rich>=14.1.0",
     "fire>=0.0.0",
-    "s3fs>=0.0.0",
+    "obstore>=0.11",                 # object stores: GUI browsing, output checks
     "PyQt6>=6.6.0,<=6.9.1",
     "pillow",
 ]
