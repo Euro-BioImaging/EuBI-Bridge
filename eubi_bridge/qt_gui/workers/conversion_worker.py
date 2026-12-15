@@ -177,10 +177,11 @@ def _ome_zarr_targets(to_zarr_kwargs: dict, table=None) -> str:
 
     base = (to_zarr_kwargs.get("ome_zarr_version"), to_zarr_kwargs.get("zarr_format", 2),
             to_zarr_kwargs.get("zip_output", "off"))
-    if table is None or not hasattr(table, "to_dict"):
+    from eubi_bridge.utils.table import as_table, is_table_object
+    if table is None or not is_table_object(table):
         return f"Output format: {target(*base)}"
     counts = Counter()
-    for row in table.to_dict("records"):
+    for row in as_table(table).records():
         version, fmt, zip_output = (row.get(k) for k in ("ome_zarr_version", "zarr_format",
                                                          "zip_output"))
         counts[target(base[0] if _blank_cell(version) else version,

@@ -2,7 +2,6 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-import pandas as pd
 
 from eubi_bridge.conversion.metadata_update_worker import update_worker_sync
 from eubi_bridge.utils.logging_config import get_logger
@@ -39,7 +38,7 @@ async def run_updates_on_filepaths(
 
     def _run_one(row):
         """Run one conversion with unified kwargs."""
-        job_kwargs = row.to_dict()
+        job_kwargs = dict(row)
         input_path = job_kwargs.get('input_path')
         job_kwargs.pop('input_path')
         return loop.run_in_executor(
@@ -52,7 +51,7 @@ async def run_updates_on_filepaths(
     # --- Run all updates ---
     # metadata is edited through ozp only (no Java VM), so threads do
     with ThreadPoolExecutor(max_workers) as pool:
-        tasks = [_run_one(row) for _, row in df.iterrows()]
+        tasks = [_run_one(row) for row in df.records()]
         results = await asyncio.gather(*tasks)
 
     return results

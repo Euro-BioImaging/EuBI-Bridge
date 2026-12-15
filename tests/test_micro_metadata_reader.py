@@ -213,9 +213,10 @@ def test_a_batch_from_the_gui_starts_no_jvm(tmp_path):
     out = tmp_path / "out"
     stdout = _jvm_after(f"""
         if __name__ == "__main__":
-            import queue, pandas as pd
+            import queue
+            from eubi_bridge.utils.table import as_table
             from eubi_bridge.qt_gui.workers._conv_subprocess import _conversion_subprocess
-            table = pd.DataFrame({{"input_path": [{path!r}], "output_path": [{str(out)!r}]}})
+            table = as_table({{"input_path": [{path!r}], "output_path": [{str(out)!r}]}})
             logs, result = queue.Queue(), queue.Queue()
             _conversion_subprocess({{"input_path": table, "output_path": None,
                                      "to_zarr_kwargs": {{"use_threading": True,
@@ -236,10 +237,10 @@ def test_table_rows_decide_whether_java_is_needed(tmp_path):
     path, _, _ = _ome_tiff(tmp_path)
     config = tmp_path / "config"
     stdout = _jvm_after(f"""
-        import pandas as pd
+        from eubi_bridge.utils.table import as_table
         from eubi_bridge.ebridge import EuBIBridge
         EuBIBridge(configpath={str(config)!r}).configure.metadata(metadata_reader="bfio")
-        table = pd.DataFrame({{"input_path": [{path!r}],
+        table = as_table({{"input_path": [{path!r}],
                                "output_path": [{str(tmp_path / 'out')!r}],
                                "metadata_reader": ["micro"]}})
         EuBIBridge(configpath={str(config)!r}).to_zarr(table, None, use_threading=True,

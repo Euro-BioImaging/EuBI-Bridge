@@ -134,14 +134,13 @@ def _units(store):
 
 
 def test_updates_from_the_api_and_a_table_are_checked(tmp_path):
-    import pandas as pd
     from eubi_bridge.ebridge import EuBIBridge
     store = _converted(tmp_path)
     bridge = EuBIBridge(str(tmp_path / "cfg"))
     with pytest.raises(Exception, match="not a unit OME-Zarr knows"):
         bridge.update_pixel_meta(store, x_unit=BAD)
     table = tmp_path / "updates.csv"
-    pd.DataFrame([{"input_path": store, "x_unit": BAD}]).to_csv(table, index=False)
+    table.write_text(f"input_path,x_unit\n{store},{BAD}\n", encoding="utf-8")
     with pytest.raises(Exception, match="not a unit OME-Zarr knows"):
         bridge.update_pixel_meta(str(table))
     assert _units(store)["x"] is None                      # nothing written

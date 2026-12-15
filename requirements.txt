@@ -32,5 +32,4 @@ uvicorn>=0.35.0
 websockets>=15.0.1
 h5py
 ome-types
-pandas
 pillow

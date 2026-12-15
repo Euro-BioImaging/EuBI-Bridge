@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
+from eubi_bridge.utils.table import as_table
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -78,7 +78,7 @@ class TestPrefixWithGroup:
 
 class TestPartitionByGroup:
     def _table(self, groups):
-        return pd.DataFrame([
+        return as_table([
             {"input_path": f"/d/{i}.tif", AGGREGATIVE_GROUP_COLUMN: g}
             for i, g in enumerate(groups)
         ])
@@ -112,7 +112,7 @@ class TestPartitionByGroup:
 
     def test_a_table_without_the_column_is_all_unary(self):
         """Every table written before the column existed must still work."""
-        table = pd.DataFrame([{"input_path": "/d/a.tif"}])
+        table = as_table([{"input_path": "/d/a.tif"}])
         unary, groups = partition_by_group(table)
         assert len(unary) == 1 and groups == []
 
@@ -189,7 +189,7 @@ _DEFAULTS = {k: None for k in PER_GROUP_CONCAT_KEYS}
 
 def _group(rows):
     """A group's rows, as columns of concatenation settings."""
-    return pd.DataFrame(rows)
+    return as_table(rows)
 
 
 class TestPerGroupConcatParams:
@@ -401,7 +401,7 @@ class TestConcatWithoutGroupIsRefused:
     """
 
     def _table(self, rows):
-        return pd.DataFrame(rows)
+        return as_table(rows)
 
     def test_axes_without_a_group_are_refused(self):
         problems = concat_without_group_problems(self._table(

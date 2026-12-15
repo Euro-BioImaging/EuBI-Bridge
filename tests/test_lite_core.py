@@ -40,6 +40,8 @@ STANDARD_ONLY = (
     "bioio_nd2", "bioio_ome_tiff", "bioio_tifffile",
     "bfio", "scyjava", "jpype", "bioformats_jar", "install_jdk",
     "aicspylibczi", "pylibCZIrw", "nd2", "readlif", "liffile", "imageio", "imageio_ffmpeg", "matplotlib",
+    # not in lite since Workplan DEP5 (conversion tables are utils.table.Table)
+    "pandas",
 )
 #: where a lite run may try to import the standard stack: eubi-bridge's probes,
 #: and libraries' own optional imports (which they handle themselves)

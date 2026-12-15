@@ -262,13 +262,13 @@ def test_an_image_of_its_own_in_a_plate_folder_stays_itself(tmp_path, monkeypatc
 
 def test_the_files_of_one_plate_are_no_input_named_twice(tmp_path, monkeypatch, caplog):
     # tenth review N-04: every plate folder warned "chosen more than once"
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table
     root, index, planes, loose, result = _plate_folder(tmp_path, monkeypatch)
     with caplog.at_level(logging.WARNING):
-        path_utils.group_input_rows(pd.DataFrame({"input_path": [str(index), *map(str, planes)]}))
+        path_utils.group_input_rows(as_table({"input_path": [str(index), *map(str, planes)]}))
     assert "more than once" not in caplog.text
     with caplog.at_level(logging.WARNING):
-        path_utils.group_input_rows(pd.DataFrame({"input_path": [str(index), str(index)]}))
+        path_utils.group_input_rows(as_table({"input_path": [str(index), str(index)]}))
     assert "more than once" in caplog.text
 
 
@@ -345,22 +345,22 @@ def test_an_image_of_its_own_named_like_a_plane_is_not_folded_into_the_plate(tmp
 
 def test_a_folder_with_no_image_is_one_line(tmp_path):
     # review cycle 1, N-04: it ended in a 25-line traceback
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table
     (tmp_path / "a.txt").write_text("hi")
     with pytest.raises(InputError, match=r"None of the 1 file\(s\) in .* is an image eubi-bridge reads.*a\.txt"):
-        path_utils.group_input_rows(pd.DataFrame({"input_path": [str(tmp_path / "a.txt")] * 1}))
+        path_utils.group_input_rows(as_table({"input_path": [str(tmp_path / "a.txt")] * 1}))
 
 
 def test_mac_stubs_are_no_input_in_a_list_or_a_table(tmp_path):
     import os
     # review cycle 1, N-06: a GUI batch (a table) or a list kept ._ stubs, and a joined group
     # then failed with "2 files are at one place: x.tiff, ._x.tiff"
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table
     paths = [str(tmp_path / n) for n in ("a_T1.tif", "a_T2.tif", "._a_T1.tif", "._a_T2.tif")]
     kept = path_utils.take_filepaths(paths, output_path=str(tmp_path / "o"))
-    assert sorted(map(os.path.basename, kept.input_path)) == ["a_T1.tif", "a_T2.tif"]
-    table = path_utils.take_filepaths(pd.DataFrame({"input_path": paths}), output_path=str(tmp_path / "o"))
-    assert sorted(map(os.path.basename, table.input_path)) == ["a_T1.tif", "a_T2.tif"]
+    assert sorted(map(os.path.basename, kept["input_path"])) == ["a_T1.tif", "a_T2.tif"]
+    table = path_utils.take_filepaths(as_table({"input_path": paths}), output_path=str(tmp_path / "o"))
+    assert sorted(map(os.path.basename, table["input_path"])) == ["a_T1.tif", "a_T2.tif"]
     with pytest.raises(ValueError, match="all macOS ._ stub files"):
         path_utils.take_filepaths(paths[2:], output_path=str(tmp_path / "o"))
     from eubi_bridge.qt_gui.widgets.sidebar_browser import _is_selectable
@@ -398,13 +398,13 @@ def test_a_file_its_set_does_not_list_is_skipped_among_several_inputs():
 def test_a_table_rows_output_with_dots_is_the_folder_it_names(tmp_path):
     # review cycle 1, N-20: a CSV row's "sub/../o" failed every row with "Invalid file path"
     import os
-    import pandas as pd
-    df = path_utils.take_filepaths(pd.DataFrame({"input_path": [str(tmp_path / "a.tif")],
+    from eubi_bridge.utils.table import as_table
+    df = path_utils.take_filepaths(as_table({"input_path": [str(tmp_path / "a.tif")],
                                                  "output_path": [str(tmp_path / "sub" / ".." / "o")]}))
-    assert df.output_path.tolist() == [os.path.abspath(str(tmp_path / "o"))]
-    df = path_utils.take_filepaths(pd.DataFrame({"input_path": [str(tmp_path / "a.tif")],
+    assert df["output_path"] == [os.path.abspath(str(tmp_path / "o"))]
+    df = path_utils.take_filepaths(as_table({"input_path": [str(tmp_path / "a.tif")],
                                                  "output_path": ["s3://bucket/x/../y"]}))
-    assert df.output_path.tolist() == ["s3://bucket/x/../y"]                 # a URL as given
+    assert df["output_path"] == ["s3://bucket/x/../y"]                 # a URL as given
 
 
 def test_channel_wavelengths_reach_the_ome_xml():
@@ -536,7 +536,7 @@ def test_a_list_of_files_takes_includes_and_excludes(tmp_path):
     # review cycle 2, R2-10: a list converted every file it named
     files = [str(tmp_path / n) for n in ("a_nucleus.tif", "b_spots.tif", "c_nucleus_16bit.tif")]
     pick = lambda **kw: [p.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]                 # noqa: E731
-                         for p in path_utils.take_filepaths(files, **kw).input_path]
+                         for p in path_utils.take_filepaths(files, **kw)["input_path"]]
     assert pick(includes="*nucleus*") == ["a_nucleus.tif", "c_nucleus_16bit.tif"]
     assert pick(includes="*nucleus*", excludes="*16bit*") == ["a_nucleus.tif"]
     assert pick(excludes="") == pick() == ["a_nucleus.tif", "b_spots.tif", "c_nucleus_16bit.tif"]

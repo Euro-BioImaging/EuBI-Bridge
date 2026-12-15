@@ -29,6 +29,14 @@
   becomes a regular dependency.
 
 ### Changed
+- **No pandas** (Workplan DEP5): conversion tables are read and handled without pandas
+  (`eubi_bridge.utils.table`), so pandas (about 73 MB installed) is no longer a dependency
+  of eubi-bridge or eubi-bridge-lite (the full package still gets it through xarray, for
+  the older readers). A table means what it meant: the same cells count
+  as blank (`NA`, `N/A`, `nan`, `NULL`, `#N/A`, ...), and a column is typed as a whole as
+  pandas typed it (tests compare both). `to_zarr` still takes a pandas DataFrame as
+  `input_path` where pandas is installed. An `.xlsx` table still needs openpyxl, and an
+  `.xls` one xlrd, as before; a missing one is now named with its pip line.
 - **Zarr v3 shards are sized automatically, about 1 GB each** (`--auto_shard`,
   `--target_shard_mb`, default `True` and 1024): a shard takes as many whole chunks
   along z, y and x as make about `target_shard_mb` of uncompressed data, its edges as
