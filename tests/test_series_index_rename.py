@@ -456,7 +456,7 @@ def test_a_conversion_table_column_named_scene_index(tmp_path):
     with pytest.warns(FutureWarning, match=MESSAGE):
         df = take_filepaths(str(table), series_index=0)
     assert "scene_index" not in df.columns
-    assert df["series_index"].tolist() == [1]
+    assert df["series_index"] == [1]
 
 
 def test_a_conversion_table_with_both_columns(tmp_path):
@@ -475,7 +475,7 @@ def test_a_conversion_table_with_both_columns(tmp_path):
     with pytest.warns(SeriesIndexConflictWarning,
                       match=r"row 0 \(.*a\.tif\): scene_index=3 and series_index=1"):
         df = take_filepaths(str(table), series_index=0)
-    assert df["series_index"].tolist() == [1]
+    assert df["series_index"] == [1]
 
 
 def _outputs(root) -> dict:

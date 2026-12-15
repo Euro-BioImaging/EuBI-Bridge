@@ -271,8 +271,8 @@ def test_rows_of_one_file_collide_only_where_their_images_do(tmp_path):
 
 
 def test_group_ranges_blank_means_the_runs_own():
-    import pandas as pd
-    table = pd.DataFrame({"x_range": [None, "0,5"]})
+    from eubi_bridge.utils.table import as_table
+    table = as_table({"x_range": [None, "0,5"]})
     resolve_group_ranges("G", table, {"x_range": (0, 5)})          # agree
     with pytest.raises(ValueError, match="conflicting x_range: none, '0,5'"):
         resolve_group_ranges("G", table, {})

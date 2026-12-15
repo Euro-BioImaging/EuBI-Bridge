@@ -3,7 +3,6 @@ file is converted, for a run's own setting and for a table row naming it."""
 import os
 import sys
 
-import pandas as pd
 import pytest
 
 from eubi_bridge import ebridge
@@ -55,9 +54,9 @@ def test_a_table_row_naming_zarrista_stops_the_run(tmp_path, no_zarrista, no_dis
     if not os.path.exists(SMALL_CZI):
         pytest.skip(f"sample not found: {SMALL_CZI}")
     table = tmp_path / "batch.csv"
-    pd.DataFrame({"input_path": [SMALL_CZI, SMALL_CZI],
-                  "output_path": [str(tmp_path / "a"), str(tmp_path / "b")],
-                  "io_backend": ["tensorstore", "zarrista"]}).to_csv(table, index=False)
+    table.write_text(f"input_path,output_path,io_backend\n"
+                     f"{SMALL_CZI},{tmp_path / 'a'},tensorstore\n"
+                     f"{SMALL_CZI},{tmp_path / 'b'},zarrista\n", encoding="utf-8")
     with pytest.raises(IOBackendUnavailableError):
         EuBIBridge().to_zarr(str(table), str(tmp_path / "out"))
 

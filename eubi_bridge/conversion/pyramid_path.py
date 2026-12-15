@@ -27,12 +27,12 @@ from xml.sax.saxutils import escape as xml_escape
 from typing import Optional
 
 import numpy as np
-import pandas as pd
 
 from eubi_bridge.core.config_models import CHANNEL_WINDOWS
 from eubi_bridge.core.output_store import (remove_partial_store, store_bytes,
                                            strip_output_suffix, with_output_suffix)
 from eubi_bridge.utils.errors import InputError
+from eubi_bridge.utils.table import is_na
 from eubi_bridge.utils.logging_config import get_logger
 from eubi_bridge.utils.path_utils import named_folder, output_stem
 
@@ -1454,7 +1454,7 @@ def apply_axis_metadata(pyr, job, scales_too: bool = True):
         if names is None:
             continue
         for name, out in ((names[2], scales), (names[4], units)):
-            if name is not None and name in given and not pd.isna(given[name]):
+            if name is not None and name in given and not is_na(given[name]):
                 out[ax] = given[name]
     if scales and scales_too:
         pyr.update_scales(**{ax: float(v) for ax, v in scales.items()})

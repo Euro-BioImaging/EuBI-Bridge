@@ -128,10 +128,10 @@ def test_every_file_of_a_plate_folder_stands_for_the_plate():
 def test_a_batch_table_converts_each_plate_once(tmp_path):
     """The GUI's batch passes a table, one row per chosen file: rows of one plate become
     one row (the first's settings), rows that stand for nothing are dropped."""
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table
     from eubi_bridge.utils.path_utils import group_input_rows
     index = _needs(HS_MEASUREMENT / "images" / "index.xml")
-    rows = pd.DataFrame({
+    rows = as_table({
         "input_path": [str(HS_MEASUREMENT / "images" / "image.index.txt"), str(index),
                        str(next(HS_MEASUREMENT.glob("*.kw.txt")))],
         "ome_zarr_version": ["0.5", "0.4", "0.4"]})

@@ -11,7 +11,7 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
-import pandas as pd
+from eubi_bridge.utils.table import Table, as_table, read_table
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -64,8 +64,8 @@ class TestPixelReaderPerRow:
         model.update_cells([1], "pixel_reader", "standard")
         assert "pixel_reader" in model.columns()
         table = model.to_table()
-        assert table.loc[1, "pixel_reader"] == "standard"
-        assert pd.isna(table.loc[0, "pixel_reader"])          # the form's value
+        assert table.records()[1]["pixel_reader"] == "standard"
+        assert table.records()[0]["pixel_reader"] is None          # the form's value
 
 
 #: the example column for explicit values: a choice both installations have
@@ -85,7 +85,7 @@ class TestExplicitValuesAreShown:
         assert model.cell(model.rows[0], KEY) == same
         assert model.cell(model.rows[1], KEY) is None  # untouched: inherits
         assert KEY in model.columns()
-        assert model.to_table().loc[0, KEY] == same
+        assert model.to_table().records()[0][KEY] == same
         model.reset_cells([0], KEY)
         assert model.cell(model.rows[0], KEY) is None
         assert KEY not in model.columns()
@@ -134,15 +134,15 @@ class TestToTable:
         model = _model()
         model.update_cells([0], "dtype", "uint8")
         table = model.to_table()
-        assert table.loc[0, "dtype"] == "uint8"
-        # An untouched cell is empty; pandas may store that as None or NaN, and
-        # to_zarr discards both alike ("v is not None and v == v").
-        assert pd.isna(table.loc[1, "dtype"])
+        assert table.records()[0]["dtype"] == "uint8"
+        # An untouched cell is empty (None), which to_zarr discards
+        # ("v is not None and v == v").
+        assert table.records()[1]["dtype"] is None
 
     def test_columns_match_the_csv(self, tmp_path):
         model = _model()
         model.update_cells([0], "dtype", "uint8")
-        written = pd.read_csv(model.save(str(tmp_path / "b.csv")))
+        written = read_table(model.save(str(tmp_path / "b.csv")))
         assert list(model.to_table().columns) == list(written.columns)
 
     def test_auto_sentinel_is_not_collapsed(self):
@@ -154,13 +154,13 @@ class TestToTable:
         model = _model(autoDetectLayers=False, numLayers=5)
         model.update_cells([1], "n_layers", "auto")
         table = model.to_table()
-        assert pd.isna(table.loc[0, "n_layers"])     # inherit the config's 5
-        assert table.loc[1, "n_layers"] == "auto"    # compute it
+        assert table.records()[0]["n_layers"] is None     # inherit the config's 5
+        assert table.records()[1]["n_layers"] == "auto"    # compute it
 
     def test_paths_stay_absolute(self):
         """Unlike the CSV, an in-memory table has no directory to relativise to."""
         table = _model(paths=["/data/deep/a.tif"]).to_table()
-        assert table.loc[0, "input_path"] == "/data/deep/a.tif"
+        assert table.records()[0]["input_path"] == "/data/deep/a.tif"
 
     def test_empty_queue_gives_an_empty_table(self):
         model = BatchModel()
@@ -170,7 +170,7 @@ class TestToTable:
 
 class TestTakeFilepathsAcceptsTable:
     def _table(self):
-        return pd.DataFrame([
+        return as_table([
             {"input_path": "/d/a.tif", "output_path": "/out", "dtype": "uint8"},
             {"input_path": "/d/b.tif", "output_path": "/out", "dtype": None},
         ])
@@ -190,16 +190,16 @@ class TestTakeFilepathsAcceptsTable:
         assert list(out["input_path"]) == ["/d/a.tif"]
 
     def test_filepath_column_is_accepted(self):
-        table = pd.DataFrame([{"filepath": "/d/a.tif", "output_path": "/out"}])
+        table = as_table([{"filepath": "/d/a.tif", "output_path": "/out"}])
         assert "input_path" in take_filepaths(table).columns
 
     def test_missing_path_column_is_rejected(self):
         with pytest.raises(ValueError):
-            take_filepaths(pd.DataFrame([{"nope": 1}]))
+            take_filepaths(as_table([{"nope": 1}]))
 
     def test_empty_table_is_rejected(self):
         with pytest.raises(ValueError):
-            take_filepaths(pd.DataFrame(columns=["input_path"]))
+            take_filepaths(Table(columns=["input_path"]))
 
     def test_the_caller_s_table_is_not_mutated(self):
         table = self._table()
@@ -210,7 +210,20 @@ class TestTakeFilepathsAcceptsTable:
         """The GUI hands the table to a worker process."""
         import pickle
         table = self._table()
-        assert pickle.loads(pickle.dumps(table)).equals(table)
+        assert pickle.loads(pickle.dumps(table)).records() == table.records()
+
+
+class TestTakeFilepathsAcceptsADataFrame:
+    """The Python API took a pandas DataFrame before; it still does, where pandas is
+    installed (eubi-bridge itself no longer needs pandas)."""
+
+    def test_a_dataframe_is_a_table(self):
+        pd = pytest.importorskip("pandas")
+        frame = pd.DataFrame([{"input_path": "/d/a.tif", "output_path": "/out", "dtype": None},
+                              {"input_path": "/d/b.tif", "output_path": "/out", "dtype": "uint8"}])
+        out = take_filepaths(frame, n_layers=3)
+        assert out["input_path"] == ["/d/a.tif", "/d/b.tif"]
+        assert out["dtype"] == [None, "uint8"] and out["n_layers"] == [3, 3]
 
 
 class TestToZarrAcceptsTable:
@@ -219,7 +232,7 @@ class TestToZarrAcceptsTable:
         import inspect
         from eubi_bridge import ebridge
         source = inspect.getsource(ebridge.ConversionManager.to_zarr)
-        assert "isinstance(input_path, pd.DataFrame)" in source
+        assert "is_table_object(input_path)" in source
 
     def test_a_bare_path_still_requires_output_path(self):
         from eubi_bridge.ebridge import EuBIBridge

@@ -14,9 +14,9 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
-import pandas as pd
 
 from eubi_bridge.conversion.worker_init import safe_worker_wrapper
+from eubi_bridge.utils.table import is_na
 from eubi_bridge.core.config_models import ChunkConfig, ConversionJob, parse_scale
 from eubi_bridge.core.units import given_unit
 from eubi_bridge.core.output_store import store_exists
@@ -52,7 +52,7 @@ def _get_param_value(kwargs: Dict, param_name: Optional[str],
         return None
 
     value = kwargs.get(param_name)
-    if pd.isna(value):
+    if is_na(value):
         # For scale/unit params, use axis as key; for others use param_name
         default_key = axis if param_name.endswith(('_scale', '_unit')) else param_name
         return default_dict.get(default_key)

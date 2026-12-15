@@ -51,7 +51,6 @@ dependencies = [
     # imported by eubi_bridge directly; used to arrive only through other
     # packages (bioio; imageio / matplotlib for Pillow, the GUI viewer's)
     "ome-types",
-    "pandas",
     "pillow",
 ]
 # PyTorch must be installed separately to match the local CUDA version.
@@ -110,7 +109,6 @@ dependencies = [
     "h5py",
     "ome-types",
     "pydantic>=2.11.7",
-    "pandas",
     "natsort>=0.0.0",
     "psutil>=7.0.0",
     "rich>=14.1.0",

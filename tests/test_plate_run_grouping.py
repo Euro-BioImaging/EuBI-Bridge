@@ -38,7 +38,7 @@ def test_with_as_plate_off_each_file_of_a_run_is_converted(off):
     """as_plate off writes each image of its own: the run's files must stay separate
     inputs (grouped as one plate, only the first file was converted; reviewer finding
     2026-10-28). A table with rows on and off groups each set its own way."""
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table
     from eubi_bridge.utils.path_utils import group_input_rows
     if not RUN.exists():
         pytest.skip(f"sample not here: {RUN}")
@@ -47,9 +47,9 @@ def test_with_as_plate_off_each_file_of_a_run_is_converted(off):
     except TypeError:
         pytest.skip("this micro-reader does not group plate runs (before 0.3.0)")
     files = sorted(str(p) for p in RUN.glob("*.nd2"))
-    rows = group_input_rows(pd.DataFrame({"input_path": files, "as_plate": [off] * len(files)}))
+    rows = group_input_rows(as_table({"input_path": files, "as_plate": [off] * len(files)}))
     assert sorted(rows["input_path"]) == files
-    mixed = group_input_rows(pd.DataFrame({"input_path": files,
+    mixed = group_input_rows(as_table({"input_path": files,
                                            "as_plate": [None] * (len(files) - 1) + [off]}))
     assert len(mixed) <= 2 and files[-1] in set(mixed["input_path"])
 

@@ -28,12 +28,12 @@ from pathlib import Path
 from typing import Callable, Union
 
 
-import pandas as pd
 from natsort import natsorted
 
 from eubi_bridge.conversion.conversion_worker import (aggregative_worker_from_paths,
                                                       unary_worker_sync)
 from eubi_bridge.conversion.worker_init import initialize_worker_process
+from eubi_bridge.utils.table import is_na
 from eubi_bridge.core.config_models import (AggregativeConversionJob,
                                              AggregativeOutputInfo,
                                              AggregativePlan,
@@ -737,8 +737,13 @@ async def run_metadata_collection_from_filepaths(input_path, **global_kwargs):
     """
     df = take_filepaths(input_path, **global_kwargs)
     from eubi_bridge.utils.path_utils import input_mains
-    df = df.assign(input_path=input_mains(list(df["input_path"])))
-    df = df[df["input_path"].notna()].drop_duplicates("input_path").reset_index(drop=True)
+    df = df.with_column("input_path", input_mains(df.column("input_path")))
+    seen = set()
+    keep = []
+    for path in df.column("input_path"):            # each main file once, the first row
+        keep.append(not is_na(path) and path not in seen)
+        seen.add(path)
+    df = df.select(keep).renumbered()
 
     max_workers   = int(global_kwargs.get("max_processes", 4))
     use_threading = global_kwargs.get("use_threading", False)
@@ -780,8 +785,7 @@ async def run_metadata_collection_from_filepaths(input_path, **global_kwargs):
     try:
         pool  = executor_cls(**executor_kwargs)
         tasks = []
-        for idx, row in df.iterrows():
-            kw = row.to_dict()
+        for idx, kw in enumerate(df.records()):
             ip = kw.pop('input_path')
             tasks.append(_submit_meta(pool, idx, ip, kw))
             if not use_threading and idx < len(df) - 1:
@@ -986,7 +990,7 @@ def _aggregative_groups(
                                           excludes=kwargs.get('excludes'),
                                           output_path=output_path)
         roots = folder_inputs(input_path) + expanded
-        filepaths          = df.input_path.to_numpy().tolist()
+        filepaths          = df.column('input_path')
 
         for tag_name, tag_value in dict(
             time_tag=time_tag, channel_tag=channel_tag,

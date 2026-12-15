@@ -3,7 +3,7 @@ import json
 import os
 
 import numpy as np
-import pandas as pd
+from eubi_bridge.utils.table import as_table
 import pytest
 import tifffile
 
@@ -14,7 +14,7 @@ from eubi_bridge.utils.path_utils import _without_own_outputs, group_input_rows
 
 
 def _df(**columns):
-    return pd.DataFrame(columns)
+    return as_table(columns)
 
 
 # -- the same store chosen twice -------------------------------------------------------------

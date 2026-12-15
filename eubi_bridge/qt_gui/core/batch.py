@@ -1398,8 +1398,8 @@ class BatchModel:
         # than when a row is added because the queue can reach this state later
         # too -- clearing the group column in Edit Cells gets there just as
         # readily -- and validate() sees the rows as they finally are.
-        import pandas as pd
-        frame = pd.DataFrame([
+        from eubi_bridge.utils.table import Table
+        frame = Table([
             {AGGREGATIVE_GROUP_COLUMN: row.get(AGGREGATIVE_GROUP_COLUMN),
              "concatenation_axes": row.get("concatenation_axes")}
             for row in self._rows
@@ -1416,8 +1416,8 @@ class BatchModel:
             if group:
                 groups.setdefault(group, []).append(i)
         for group, members in groups.items():
-            table = pd.DataFrame([{key: self._rows[i].get(key) for key in RANGE_KEYS}
-                                  for i in members])
+            table = Table([{key: self._rows[i].get(key) for key in RANGE_KEYS}
+                           for i in members], RANGE_KEYS)
             try:
                 resolve_group_ranges(group, table, base)
             except ValueError as exc:
@@ -1456,7 +1456,8 @@ class BatchModel:
     # -- persistence -----------------------------------------------------
 
     def to_table(self):
-        """Return the queue as a DataFrame, the same rows :meth:`save` writes.
+        """Return the queue as a table (``utils.table.Table``), the same rows
+        :meth:`save` writes.
 
         ``ebridge.to_zarr`` accepts a table directly, so a batch can be run
         without writing a CSV first.  Saving stays a deliberate act ("keep this
@@ -1471,7 +1472,7 @@ class BatchModel:
         an empty cell, which means "use the config value"; ``to_zarr`` resolves
         them per row, the same way it does for a table read from disk.
         """
-        import pandas as pd
+        from eubi_bridge.utils.table import Table
 
         columns = self.columns(for_csv=True)
         records = []
@@ -1481,7 +1482,7 @@ class BatchModel:
                          else self.cell(row, column))
                 for column in columns
             })
-        return pd.DataFrame(records, columns=columns)
+        return Table(records, columns)
 
     def save(self, csv_path: str) -> str:
         """Write ``batch.csv`` plus its config snapshot; returns the CSV path.

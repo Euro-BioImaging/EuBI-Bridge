@@ -40,6 +40,8 @@ STANDARD_ONLY = (
     "bioio_nd2", "bioio_ome_tiff", "bioio_tifffile",
     "bfio", "scyjava", "jpype", "bioformats_jar", "install_jdk",
     "aicspylibczi", "pylibCZIrw", "nd2", "readlif", "liffile", "imageio", "imageio_ffmpeg", "matplotlib",
+    # not in lite since Workplan DEP5 (conversion tables are utils.table.Table)
+    "pandas",
     # not in lite since Workplan DEP4 (obstore is eubi's one S3 client); the full
     # package still gets fsspec through the older readers
     "s3fs", "fsspec",

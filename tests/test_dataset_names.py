@@ -101,8 +101,8 @@ def test_a_shared_name_keeps_the_names_inputs_had(tmp_path):
     a = _viventis(tmp_path / "run1" / "Position 7_Settings 1", "Position 7_Settings 1")
     b = _viventis(tmp_path / "run2" / "Position 7_Settings 1", "Position 7_Settings 1")
     from eubi_bridge.ebridge import _output_places
-    import pandas as pd
-    df = pd.DataFrame({"input_path": [str(a), str(b)], "output_path": [str(tmp_path / "o")] * 2})
+    from eubi_bridge.utils.table import as_table
+    df = as_table({"input_path": [str(a), str(b)], "output_path": [str(tmp_path / "o")] * 2})
     _, names = _output_places(df, str(tmp_path / "o"), [], False)
     # as before E29: the folders that tell them apart, then the file's own name
     assert sorted(names.values()) == ["run1_Position 7_Settings 1_ome-tiff",
