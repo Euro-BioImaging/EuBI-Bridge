@@ -194,8 +194,11 @@ def _ome_zarr_targets(to_zarr_kwargs: dict, table=None) -> str:
 
 def _has_folder_inputs(input_path) -> bool:
     """A local folder among the run's inputs: a ticked folder, in a list or a batch row."""
-    if hasattr(input_path, "to_dict"):
-        paths = [str(p) for p in input_path.get("input_path", []) if p is not None]
+    from eubi_bridge.utils.table import as_table, is_table_object
+    if is_table_object(input_path):
+        table = as_table(input_path)
+        paths = ([str(p) for p in table.column("input_path") if p is not None]
+                 if "input_path" in table.columns else [])
     elif isinstance(input_path, (list, tuple)):
         paths = [str(p) for p in input_path]
     else:
@@ -419,7 +422,8 @@ class ConversionWorker(QThread):
         }
 
         # Emit startup info before spawning
-        if hasattr(input_path, "to_dict"):             # a batch's table, not its repr
+        from eubi_bridge.utils.table import is_table_object
+        if is_table_object(input_path):                # a batch's table, not its repr
             self.log_line.emit(f"Input: a batch of {len(input_path)} row(s)")
         elif isinstance(input_path, list):
             folders = sum(1 for p in input_path if os.path.isdir(str(p)))
