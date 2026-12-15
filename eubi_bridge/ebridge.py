@@ -219,7 +219,7 @@ def _report_refused_groups(refused: list, n_groups: int, failure=None, columns=N
 # Heavy imports are deferred — config commands don't need zarr/dask/JVM.
 def _ensure_heavy_imports():
     """Lazy-load heavy modules only when needed for actual conversions."""
-    global np, psutil, s3fs, zarr, run_updates, _heavy_imported
+    global np, psutil, zarr, run_updates, _heavy_imported
     if _heavy_imported:
         return
     from eubi_bridge.utils.optional_deps import is_installed
@@ -230,7 +230,6 @@ def _ensure_heavy_imports():
         scyjava.config.jgo_disabled = True
     import numpy as np
     import psutil
-    import s3fs
     import zarr
     warnings.filterwarnings(
         "ignore",

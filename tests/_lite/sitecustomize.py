@@ -42,5 +42,22 @@ class _Blocked:
         return None
 
 
+def _probe(find_spec):
+    """``importlib.util.find_spec`` answering None for a blocked module, as it does for
+    one that is not installed (zarr probes for fsspec that way): a meta-path finder
+    cannot give that answer, since later finders would still find the module."""
+    def probe(name, package=None):
+        full = importlib.util.resolve_name(name, package) if name.startswith(".") else name
+        if full.partition(".")[0] in _blocked:
+            if _log:
+                with open(_log, "a", encoding="utf-8") as fh:
+                    fh.write(f"{full}\t{_site()}\n")
+            return None
+        return find_spec(name, package)
+    return probe
+
+
 if _blocked:
+    import importlib.util
     sys.meta_path.insert(0, _Blocked())
+    importlib.util.find_spec = _probe(importlib.util.find_spec)
