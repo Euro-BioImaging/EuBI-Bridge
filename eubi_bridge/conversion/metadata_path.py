@@ -11,7 +11,8 @@
   ``pyramid_path._open_input``) and the image turned into a ``Pyramid`` by
   ``from_image``, without reading pixels. Labels and colours are the ones a conversion
   writes.
-- ``read_ome_zarr``: ``show_pixel_meta`` for an OME-Zarr, read by ozp.
+- ``read_ome_zarr``: ``show_pixel_meta`` for an OME-Zarr, read through microgate (MG5; a
+  remote store by ozp until microgate reads remote stores).
 
 The channel windows of an update (``channel_intensity_limits``): not given (``"keep"``)
 leaves them (Bugra, 2026-10-16: also for ``update_channel_meta``, whose 0.1.x default
@@ -161,21 +162,36 @@ def _summary(pyr, path: str, series) -> dict:
 
 
 def read_ome_zarr(path: str) -> dict:
-    """show_pixel_meta's summary of an OME-Zarr, read by ozp (no pixels)."""
-    from ome_zarr_pyramid import IO
-
-    from eubi_bridge.core.output_store import _ozp_target_args
+    """show_pixel_meta's summary of an OME-Zarr, read through microgate (no pixels): a
+    plate by its first field."""
+    from eubi_bridge.core import store_facts
     try:
-        target, storage_options = _ozp_target_args(str(path))
-        pyr = _first_field(target, storage_options) if _is_plate(path) else None
-        if pyr is not None:
+        facts = store_facts.read(str(path))
+        if facts.kind == "plate":
             logger.info(f"{path}: a plate; its first field is shown")
-        else:
-            pyr = IO().read_pyramid(target, include_labels=False, storage_options=storage_options)
-        return _summary(pyr, path, 0)
+        return _summary_of_facts(facts, path)
     except Exception as exc:                            # noqa: BLE001 - shown per file
         logger.error(f"Failed to read OME-Zarr metadata from {path}: {exc}")
         return {"status": "error", "input_path": str(path), "error": str(exc)}
+
+
+def _summary_of_facts(facts, path: str) -> dict:
+    """What show_pixel_meta prints, from an OME-Zarr's facts (store_facts)."""
+    axes = facts.axes
+    base = facts.levels[0]
+    scale = base.scale if base.scale is not None else [1.0] * len(axes)
+    return {
+        "status": "success",
+        "input_path": str(path),
+        "series": 0,
+        "axes": axes,
+        "shape": dict(zip(axes, (int(n) for n in base.shape))),
+        "scale": dict(zip(axes, (float(s) for s in scale))),
+        "units": {ax: u for ax, u in zip(axes, facts.units) if u},
+        "dtype": base.dtype,
+        "channels": [{"label": label, "color": color} for label, color in facts.channels],
+        "ndim": len(axes),
+    }
 
 
 def _attrs(path) -> dict:
@@ -203,17 +219,6 @@ def _plate_fields(path) -> list:
         where = os.path.join(str(path), well["path"])
         fields += [os.path.join(where, image["path"]) for image in _attrs(where)["well"]["images"]]
     return fields
-
-
-def _first_field(target, storage_options):
-    """The first image of the plate at *target*, or None when it holds no plate."""
-    from ome_zarr_pyramid import PyramidCollection
-    try:
-        coll = PyramidCollection.from_zarr(target, storage_options=storage_options)
-    except Exception as exc:                            # noqa: BLE001 - not a collection
-        logger.debug(f"{target}: {exc}")
-        return None
-    return coll[next(iter(coll))] if coll.plates else None
 
 
 def _scenes(series, count: int) -> list:

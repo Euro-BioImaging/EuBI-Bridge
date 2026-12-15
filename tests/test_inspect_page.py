@@ -50,26 +50,15 @@ def store(tmp_path_factory):
     return stores[0]
 
 
-class TestZattrsHelpers:
-    """Read/modify/write of .zattrs, which every edit on this page goes through."""
-
-    def test_it_reads_a_real_store(self, store):
-        from eubi_bridge.qt_gui.pages.inspect_page import _load_zattrs
-        data, _ = _load_zattrs(str(store))
-        assert "multiscales" in data
-
-    def test_a_write_round_trips(self, tmp_path):
-        from eubi_bridge.qt_gui.pages.inspect_page import _load_zattrs, _save_zattrs
-        target = tmp_path / ".zattrs"
-        _save_zattrs(str(target), {"multiscales": [{"axes": []}], "marker": 1})
-        assert json.loads(target.read_text())["marker"] == 1
-
-    def test_saving_leaves_valid_json(self, tmp_path):
-        """A truncated or invalid write would make the store unreadable."""
-        from eubi_bridge.qt_gui.pages.inspect_page import _save_zattrs
-        target = tmp_path / ".zattrs"
-        _save_zattrs(str(target), {"a": [1, 2, 3], "b": {"c": "d"}})
-        assert json.loads(target.read_text()) == {"a": [1, 2, 3], "b": {"c": "d"}}
+def _load_zattrs(path: str) -> tuple[dict, str]:
+    """The store's metadata file as stored, and its path (what the edits change)."""
+    import os
+    for fname in [".zattrs", "zarr.json"]:
+        fpath = os.path.join(path, fname)
+        if os.path.exists(fpath):
+            with open(fpath, encoding="utf-8") as f:
+                return json.load(f), fpath
+    raise FileNotFoundError(f"No .zattrs or zarr.json found in {path}")
 
 
 class TestPixelSizeEditing:
@@ -111,8 +100,7 @@ class TestPixelSizeEditing:
             ("y", 0.0489, "micrometer"), ("x", 0.0489, "micrometer")]
 
     def test_writing_changes_the_stored_scale(self, store):
-        from eubi_bridge.qt_gui.pages.inspect_page import (
-            _load_zattrs, _update_scales_on_disk)
+        from eubi_bridge.qt_gui.pages.inspect_page import _update_scales_on_disk
         before, _ = _load_zattrs(str(store))
         original = before["multiscales"][0]["datasets"][0][
             "coordinateTransformations"][0]["scale"]
@@ -136,8 +124,7 @@ class TestPixelSizeEditing:
 
 class TestChannelEditing:
     def test_channel_metadata_is_written_back(self, store):
-        from eubi_bridge.qt_gui.pages.inspect_page import (
-            _load_zattrs, _update_channels_on_disk)
+        from eubi_bridge.qt_gui.pages.inspect_page import _update_channels_on_disk
         before, _ = _load_zattrs(str(store))
         channels = before.get("omero", {}).get("channels")
         if not channels:

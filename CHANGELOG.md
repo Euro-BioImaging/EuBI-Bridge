@@ -29,6 +29,18 @@
   becomes a regular dependency.
 
 ### Changed
+- **The Inspect page and `show_pixel_meta` read OME-Zarr through microgate** (Workplan
+  MG5, the reading half): the Metadata tab's format, axes, shapes, pixel sizes, units,
+  translations, chunks, shards, data type and compression, and the pixel sizes the
+  Pixel Sizes tab starts from, come from microgate-rs (`eubi_bridge.core.store_facts`)
+  instead of zarr-python and ome-zarr-pyramid's Python, for folders, `.ome.zarr.zip`
+  and `.ozx` zips (a zip whose store is a folder inside it included) and plates (shown
+  by their first field). The values are the same, checked on NGFF 0.4, 0.5 and 0.6
+  stores, both zips, a plate and ten codec set-ups, with two corrections: a Zarr v2
+  zstd store shows the level it stores (before, its parameters were empty), and a Zarr
+  v3 array without compression shows "none" (before, "unknown"). A store on S3 or HTTP
+  is still read through ome-zarr-pyramid, and the classic viewer still draws through
+  it. Saving pixel sizes and channels is unchanged (Workplan MG2 moves it).
 - **Zarr v3 shards are sized automatically, about 1 GB each** (`--auto_shard`,
   `--target_shard_mb`, default `True` and 1024): a shard takes as many whole chunks
   along z, y and x as make about `target_shard_mb` of uncompressed data, its edges as

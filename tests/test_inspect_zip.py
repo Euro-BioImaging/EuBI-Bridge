@@ -25,7 +25,7 @@ def test_a_zipped_ome_zarr_opens_in_inspect(tmp_path, name, version):
     from zarr_plane_server import pyramid_cache, ts_cache  # type: ignore
 
     from eubi_bridge.qt_gui.core.file_service import is_ome_zarr_store, list_local
-    from eubi_bridge.qt_gui.pages.inspect_page import _read_store_json
+    from eubi_bridge.core import store_facts
 
     zip_path = str(tmp_path / name)
     pyr = Pyramid().from_arrays([DATA], axis_order="czyx", version=version).downscale(
@@ -40,9 +40,11 @@ def test_a_zipped_ome_zarr_opens_in_inspect(tmp_path, name, version):
     assert store is not None                                   # TensorStore, not a fallback
     np.testing.assert_array_equal(store[:, 2, 10:20, 30:40].read().result(),
                                   DATA[:, 2, 10:20, 30:40])
-    attrs = _read_store_json(zip_path, "zarr.json" if version == "0.5" else ".zattrs")
-    held = attrs.get("attributes", attrs).get("ome", attrs.get("attributes", attrs))
-    assert "multiscales" in held
+    # the Metadata tab's facts, read through microgate from inside the zip
+    facts = store_facts.read(zip_path)
+    assert (facts.version, facts.axes) == (version, "czyx")
+    assert [(lv.path, tuple(lv.shape)) for lv in facts.levels][0] == ("0", DATA.shape)
+    assert [lv.path for lv in facts.levels] == ["0", "1"]
 
 
 def test_the_inspect_page_draws_a_zip_as_it_draws_the_folder(tmp_path, monkeypatch):
@@ -82,6 +84,7 @@ def test_the_inspect_page_draws_a_zip_as_it_draws_the_folder(tmp_path, monkeypat
             time.sleep(0.05)
         assert frames, f"no frame drawn for {path}"
         assert page._pyr is not None and list(page._viewer.shape) == list(DATA.shape)
+        assert page._facts is not None and page._facts.levels[0].shape == list(DATA.shape)
         page.close()
         return frames[-1]
 

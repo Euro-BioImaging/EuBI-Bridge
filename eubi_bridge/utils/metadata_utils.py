@@ -428,7 +428,7 @@ def parse_channels(manager, **kwargs):
 
 def read_ome_zarr_metadata(zarr_path: str) -> dict:
     """
-    Read metadata from a single OME-Zarr file with ome_zarr_pyramid.
+    Read metadata from a single OME-Zarr file through microgate (no pixels).
 
     Fast, lightweight metadata extraction without a JVM.
     
@@ -452,7 +452,7 @@ def read_ome_zarr_metadata(zarr_path: str) -> dict:
         - error: Error message (if status is "error")
     """
     from eubi_bridge.conversion import metadata_path
-    return metadata_path.read_ome_zarr(zarr_path)       # read by ozp (step 4)
+    return metadata_path.read_ome_zarr(zarr_path)       # read through microgate (MG5)
 
 
 async def read_ome_zarr_metadata_from_collection(zarr_paths) -> list:

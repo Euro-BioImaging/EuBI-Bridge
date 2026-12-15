@@ -96,7 +96,7 @@ def test_the_page_uses_the_gpu_viewer(app, volume):
     viewer = page._viewer
     assert isinstance(viewer, GpuZarrViewer)
     v = viewer.view.viewer
-    assert page._pyr is not None and page._path == volume
+    assert page._facts is not None and page._path == volume
     assert viewer.axes == "czyx" and viewer.shape == [2, 12, 60, 80]
     assert len(viewer.channel_panel.channel_data()) == 2
     assert "Level" in page._status_bar.text()
@@ -176,7 +176,7 @@ def test_a_plate(app, plate):
     viewer = page._viewer
     v = viewer.view.viewer
     assert viewer.is_plate and v.layers[0]["plate"]
-    assert page._pyr is not None                            # the metadata of a field
+    assert page._facts is not None                            # the metadata of a field
     assert viewer._contents_box.isVisibleTo(viewer)
     top = viewer.contents.view.topLevelItem(0)
     assert top.childCount() == 2
@@ -249,7 +249,7 @@ def test_a_collection_opens_with_every_image_at_its_position(app, tmp_path):
     m = v.members(layer=0)
     assert m["names"] == ["series 0", "series 1"] and not m["gridded"]
     assert "2 images at their positions" in viewer.status_text()
-    assert page._pyr is not None                            # the metadata of series 0
+    assert page._facts is not None                            # the metadata of series 0
     # the second tile 50 to the right: its pixel at world (60, 10) has its value
     v.look_at(45.0, 15.0, 1.0)
     v.settle(30.0)

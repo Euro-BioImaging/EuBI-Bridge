@@ -13,7 +13,6 @@ widgets/viewers.py).
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 
@@ -51,9 +50,13 @@ if _SERVER_DIR not in sys.path:
     sys.path.insert(0, _SERVER_DIR)
 
 # the /update_scales endpoint's writer: one for both (an axis' unit is written when one
-# is chosen; "(no unit)" leaves the axis as it is)
+# is chosen; "(no unit)" leaves the axis as it is). The classic viewer reads pixels
+# through pyramid_cache, whose entry a save drops.
 from zarr_plane_server import (  # type: ignore
-    pyramid_cache, _compressor_info, _update_scales_on_disk)
+    pyramid_cache, _update_scales_on_disk)
+
+# what the Metadata tab shows, read through microgate (Workplan MG5)
+from eubi_bridge.core import store_facts
 
 # ── Units: the lists and the check every interface uses (core/units.py) ─────────
 #: the unit box's entry for an axis without a unit (saving it leaves the axis without one)
@@ -107,7 +110,8 @@ class InspectPage(QWidget):
 
         # Per-page state that is not part of ZarrViewer
         self._path         = ""
-        self._pyr          = None
+        self._pyr          = None          # the classic viewer's pyramid (its status bar)
+        self._facts: "store_facts.StoreFacts | None" = None
         self._pixel_sizes: list[dict] = []
 
         self._build_ui()
@@ -263,10 +267,25 @@ class InspectPage(QWidget):
         self._pixel_sizes = self._read_pixel_sizes(path)
         self._viewer.load_dataset(path)
 
-    def _on_dataset_loaded(self, pyr):
-        """Called when ZarrViewer has finished loading the pyramid."""
-        self._pyr = pyr
+    def _on_dataset_loaded(self, loaded):
+        """Called when the viewer has opened a store: the GPU viewer sends the facts of
+        the image the Metadata tab describes (a plate's first field, a well's first
+        image), the classic viewer its pyramid."""
         self._path = self._viewer.path
+        if isinstance(loaded, store_facts.StoreFacts):
+            self._facts = loaded
+        else:
+            self._pyr = loaded
+            try:
+                if str(self._path).startswith(store_facts.REMOTE):
+                    self._facts = store_facts.facts_of_pyramid(loaded, self._path)
+                else:
+                    self._facts = store_facts.read_store(self._path)
+            except Exception as exc:  # noqa: BLE001 (the status bar says why)
+                self._facts = None
+                self.status_changed.emit(f"The metadata tab cannot read {self._path}: {exc}")
+                return
+        self._pixel_sizes = self._facts.pixel_sizes()
         self._populate_metadata_tab()
 
     def _on_channels_changed_for_save(self, _channels: list):
@@ -277,8 +296,11 @@ class InspectPage(QWidget):
     # ── Metadata tab population ───────────────────────────────────────────────
 
     def _populate_metadata_tab(self):
-        pyr         = self._pyr
-        level_paths = self._viewer.level_paths
+        facts       = self._facts
+        if facts is None:
+            return
+        by_path     = {lv.path: lv for lv in facts.levels}
+        level_paths = [p for p in self._viewer.level_paths if p in by_path] or list(by_path)
         axes        = self._viewer.axes
         shape       = self._viewer.shape
 
@@ -286,14 +308,12 @@ class InspectPage(QWidget):
         axes_upper = axes.upper()
         shape_str  = "×".join(str(s) for s in shape)
 
-        base_layer = pyr.layers.get(level_paths[0]) if level_paths else None
-        dtype_str  = str(base_layer.dtype) if base_layer is not None else "?"
-        comp_info  = _compressor_info(base_layer) if base_layer is not None else {"name": "none", "params": {}}
+        base_level = by_path.get(level_paths[0]) if level_paths else None
+        dtype_str  = base_level.dtype if base_level is not None else "?"
+        comp_info  = base_level.compressor if base_level is not None else {"name": "none", "params": {}}
         comp_str   = _fmt_compressor(comp_info)
 
-        ngff_ver  = getattr(pyr.meta, "version", "?")
-        zarr_fmt  = getattr(pyr.meta, "zarr_format", "?")
-        fmt_str   = f"OME-NGFF v{ngff_ver}  (zarr v{zarr_fmt})"
+        fmt_str   = f"OME-NGFF v{facts.version}  (zarr v{facts.zarr_format})"
 
         self._info_label.setText(
             f"Format: {fmt_str}\n"
@@ -344,29 +364,22 @@ class InspectPage(QWidget):
         ax_list  = list(axes)
         size_map = {ps["axis"]: ps for ps in self._pixel_sizes}
 
-        try:
-            level_scales = {lp: pyr.meta.get_scale(lp) for lp in level_paths}
-        except Exception:
-            level_scales = {}
+        level_scales = {lp: by_path[lp].scale for lp in level_paths}
 
         # Physical origin per level.  Present for split mosaics / scenes, absent
         # for ordinary single-container datasets, so the row is only added when
-        # at least one level actually declares one.
-        try:
-            level_translations = {lp: pyr.meta.get_translation(lp) for lp in level_paths}
-        except Exception:
-            level_translations = {}
-        has_translation = any(v is not None for v in level_translations.values())
+        # at least one level is placed off the origin.
+        level_translations = {lp: by_path[lp].translation for lp in level_paths}
+        has_translation = any(v is not None and any(t != 0 for t in v)
+                              for v in level_translations.values())
 
         for i, lp in enumerate(level_paths):
-            layer = pyr.layers.get(lp)
-            if layer is None:
-                continue
+            level = by_path[lp]
 
-            lshape  = list(layer.shape)
-            lchunks = list(layer.chunks) if hasattr(layer, "chunks") and layer.chunks else []
-            lcomp   = _compressor_info(layer)
-            ldtype  = str(layer.dtype)
+            lshape  = list(level.shape)
+            lchunks = list(level.chunks)
+            lcomp   = level.compressor
+            ldtype  = level.dtype
             raw_scales = level_scales.get(lp)
 
             # The array path is only worth showing when it differs from the level
@@ -376,7 +389,7 @@ class InspectPage(QWidget):
             root = QTreeWidgetItem(self._pyr_tree, [level_label, ""])
             root.setExpanded(i == 0)
 
-            shards = getattr(layer, "shards", None)
+            shards = level.shards
             raw_translation = level_translations.get(lp)
             n_cols     = len(ax_list)
             row_labels = ["chunk", "nchunks/shard", "shape", "pixel size"]
@@ -440,18 +453,11 @@ class InspectPage(QWidget):
     # ── Pixel size helpers ────────────────────────────────────────────────────
 
     def _read_pixel_sizes(self, path: str) -> list[dict]:
-        """The first level's pixel size and unit per axis, read by ome-zarr-pyramid as
-        the viewer reads the store (the same cached Pyramid), so every NGFF version
-        counts: NGFF 0.6 keeps the axes under coordinateSystems and the scale inside a
-        sequence, which the 0.4 / 0.5 layout read here before did not find (every
-        axis then showed 1 with no unit, and saving would have written that)."""
+        """The first level's pixel size and unit per axis, read by microgate (every NGFF
+        version alike: 0.6 keeps the axes under coordinateSystems and the scale inside a
+        sequence, which a 0.4 / 0.5 reading misses, showing 1 with no unit)."""
         try:
-            meta = pyramid_cache.get(path).meta
-            scales = meta.get_scale(meta.resolution_paths[0])
-            return [
-                {"axis": ax, "value": float(s), "unit": unit}
-                for ax, s, unit in zip(meta.axis_order, scales, meta.unit_list)
-            ]
+            return store_facts.read(path).pixel_sizes()
         except Exception:
             pass
         # Fallback
@@ -505,7 +511,7 @@ class InspectPage(QWidget):
             with pyramid_cache._lock:
                 pyramid_cache._cache.pop(self._path, None)
             self._pixel_sizes = scales
-            self._pyr = pyramid_cache.get(self._path)
+            self._facts = store_facts.read(self._path)
             self._populate_metadata_tab()
             self._show_save_status(self._ps_status_lbl, self._ps_confirm_cb, self._save_ps_btn, ok=True)
         except Exception as exc:
@@ -592,70 +598,6 @@ class InspectPage(QWidget):
 
 
 # ── Metadata file-write helpers ───────────────────────────────────────────────
-
-def _read_store_json(path: str, fname: str) -> dict | None:
-    """Read one metadata file from a store, local or remote; None if absent.
-
-    ``os.path.join`` + ``open`` silently fail for an ``https://`` store -- the
-    join produces a path no local filesystem has -- so remote stores read back
-    no pixel sizes at all and the Inspect tab showed nothing.
-    """
-    if os.path.isfile(str(path)):               # a zipped OME-Zarr
-        import zipfile
-        from eubi_bridge.qt_gui.core.file_service import zip_inner_root
-        inner = zip_inner_root(path)
-        try:
-            with zipfile.ZipFile(path) as zf:
-                return json.loads(zf.read(f"{inner}/{fname}" if inner else fname))
-        except KeyError:
-            return None
-    if not str(path).startswith(("https://", "http://", "s3://")):
-        fpath = os.path.join(path, fname)
-        if not os.path.exists(fpath):
-            return None
-        with open(fpath, encoding="utf-8") as handle:
-            return json.load(handle)
-
-    try:
-        import s3fs
-    except ImportError:
-        return None
-    text = str(path).rstrip("/")
-    if text.startswith("s3://"):
-        endpoint, relpath = "", text[5:]
-    else:
-        scheme, _, rest = text.partition("://")
-        host = rest.split("/")[0]
-        endpoint = f"{scheme}://{host}"
-        relpath = rest[len(host):].lstrip("/")
-    try:
-        kwargs = {"anon": True}
-        if endpoint:
-            kwargs.update(endpoint_url=endpoint,
-                          client_kwargs={"endpoint_url": endpoint})
-        fs = s3fs.S3FileSystem(**kwargs)
-        key = f"{relpath}/{fname}"
-        if not fs.exists(key):
-            return None
-        return json.loads(fs.cat(key).decode("utf-8"))
-    except Exception:
-        return None
-
-
-def _load_zattrs(path: str) -> tuple[dict, str]:
-    """Load the metadata file and return (data, filepath)."""
-    for fname in [".zattrs", "zarr.json"]:
-        fpath = os.path.join(path, fname)
-        if os.path.exists(fpath):
-            with open(fpath, encoding="utf-8") as f:
-                return json.load(f), fpath
-    raise FileNotFoundError(f"No .zattrs or zarr.json found in {path}")
-
-
-def _save_zattrs(fpath: str, data: dict):
-    with open(fpath, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-
 
 def _update_metadata(zarr_path: str, **kwargs):
     """The page's edits, written as every metadata update is (metadata_path.write_metadata:
