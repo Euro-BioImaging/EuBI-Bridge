@@ -204,18 +204,7 @@ def list_s3(
             "pageSize": int,
         }
     """
-    try:
-        import s3fs  # type: ignore
-    except ImportError:
-        return {
-            "currentPath": s3_path,
-            "parentPath": None,
-            "items": [],
-            "total": 0,
-            "page": page,
-            "pageSize": page_size,
-            "error": "s3fs not installed",
-        }
+    from eubi_bridge.utils.storage_utils import anonymous_store, list_prefix, object_exists
 
     s3_path = s3_path.rstrip("/")
     # Remember the endpoint so listed children keep the https:// form: s3://
@@ -237,12 +226,8 @@ def list_s3(
         return f"{endpoint}/{key}" if endpoint else f"s3://{key}"
 
     try:
-        fs_kwargs = {"anon": True}
-        if endpoint:
-            fs_kwargs.update(endpoint_url=endpoint,
-                             client_kwargs={"endpoint_url": endpoint})
-        fs = s3fs.S3FileSystem(**fs_kwargs)
-        raw = fs.ls(stripped, detail=True)
+        store, bucket, key = anonymous_store(s3_path)
+        folders, objects = list_prefix(store, key)
     except Exception as exc:
         return {
             "currentPath": s3_path,
@@ -254,18 +239,11 @@ def list_s3(
             "error": str(exc),
         }
 
-    all_candidates: list[dict] = []
-    for entry in raw:
-        name_key = entry.get("Key") or entry.get("name") or ""
-        entry_name = name_key.rstrip("/").split("/")[-1]
-        is_dir = entry.get("type") == "directory" or name_key.endswith("/")
-        all_candidates.append(
-            {
-                "name": entry_name,
-                "s3key": name_key,
-                "isDirectory": is_dir,
-            }
-        )
+    # keys as s3fs gave them, with the bucket first ("bucket/prefix/name")
+    all_candidates: list[dict] = [
+        {"name": k.split("/")[-1], "s3key": f"{bucket}/{k}", "isDirectory": is_dir}
+        for keys, is_dir in ((folders, True), (objects, False)) for k in keys
+    ]
 
     all_candidates.sort(key=lambda e: (not e["isDirectory"], e["name"].lower()))
     total = len(all_candidates)
@@ -278,9 +256,9 @@ def list_s3(
         if c["isDirectory"]:
             # Lightweight probe: check for .zattrs or zarr.json
             try:
+                folder_key = c["s3key"].split("/", 1)[1]
                 for fname in [".zattrs", "zarr.json"]:
-                    probe = f"{c['s3key'].rstrip('/')}/{fname}"
-                    if fs.exists(probe):
+                    if object_exists(store, f"{folder_key}/{fname}"):
                         is_zarr = True
                         break
             except Exception:

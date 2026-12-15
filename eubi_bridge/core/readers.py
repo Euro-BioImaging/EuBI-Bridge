@@ -9,7 +9,6 @@ This module provides:
 
 import asyncio
 
-import fsspec
 import numpy as np
 import zarr
 

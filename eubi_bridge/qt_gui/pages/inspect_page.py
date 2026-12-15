@@ -616,28 +616,14 @@ def _read_store_json(path: str, fname: str) -> dict | None:
         with open(fpath, encoding="utf-8") as handle:
             return json.load(handle)
 
+    # an object store, read without credentials as the GUI's browser reads it (obstore,
+    # Workplan DEP4); a missing file, a bucket that refuses, or a network error: None
     try:
-        import s3fs
-    except ImportError:
-        return None
-    text = str(path).rstrip("/")
-    if text.startswith("s3://"):
-        endpoint, relpath = "", text[5:]
-    else:
-        scheme, _, rest = text.partition("://")
-        host = rest.split("/")[0]
-        endpoint = f"{scheme}://{host}"
-        relpath = rest[len(host):].lstrip("/")
-    try:
-        kwargs = {"anon": True}
-        if endpoint:
-            kwargs.update(endpoint_url=endpoint,
-                          client_kwargs={"endpoint_url": endpoint})
-        fs = s3fs.S3FileSystem(**kwargs)
-        key = f"{relpath}/{fname}"
-        if not fs.exists(key):
-            return None
-        return json.loads(fs.cat(key).decode("utf-8"))
+        import obstore
+        from eubi_bridge.utils.storage_utils import anonymous_store
+        store, _bucket, key = anonymous_store(str(path).rstrip("/"))
+        data = obstore.get(store, f"{key}/{fname}" if key else fname).bytes()
+        return json.loads(bytes(data).decode("utf-8"))
     except Exception:
         return None
 

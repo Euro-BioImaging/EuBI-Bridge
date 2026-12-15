@@ -7,10 +7,6 @@ from typing import TYPE_CHECKING
 
 from typing import Any, Optional
 
-import fsspec
-import fsspec.compression
-import fsspec.core
-import fsspec.spec
 import numpy as np
 import zarr
 

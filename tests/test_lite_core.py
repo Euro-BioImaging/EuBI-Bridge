@@ -42,6 +42,9 @@ STANDARD_ONLY = (
     "aicspylibczi", "pylibCZIrw", "nd2", "readlif", "liffile", "imageio", "imageio_ffmpeg", "matplotlib",
     # not in lite since Workplan DEP5 (conversion tables are utils.table.Table)
     "pandas",
+    # not in lite since Workplan DEP4 (obstore is eubi's one S3 client); the full
+    # package still gets fsspec through the older readers
+    "s3fs", "fsspec",
 )
 #: where a lite run may try to import the standard stack: eubi-bridge's probes,
 #: and libraries' own optional imports (which they handle themselves)
@@ -109,7 +112,8 @@ def test_the_blocker_blocks(tmp_path):
         print("dask installed:", is_installed("dask"))
     """, attempts=attempts))
     assert "dask installed: False" in out
-    assert attempts.read_text().startswith("dask\tutils/optional_deps.py:is_installed")
+    # (zarr's own probe for fsspec is logged too, as third-party)
+    assert "dask\tutils/optional_deps.py:is_installed" in attempts.read_text().splitlines()
 
 
 def test_every_module_imports_without_the_standard_stack():
