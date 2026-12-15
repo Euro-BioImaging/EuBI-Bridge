@@ -86,6 +86,30 @@ class TestPixelSizeEditing:
         assert {e["axis"] for e in sizes} >= {"z", "y", "x"}
         page.deleteLater()
 
+    @pytest.mark.parametrize("version", ["0.4", "0.5", "0.6"])
+    def test_every_ngff_version_shows_its_own_pixel_sizes(self, app, tmp_path, version):
+        """NGFF 0.6 keeps the axes under coordinateSystems and the scale inside a
+        sequence transformation: the page read only the 0.4 / 0.5 layout, so a 0.6
+        store showed every axis as 1 with no unit (and saving would have written
+        that)."""
+        from ome_zarr_pyramid import IO, Pyramid
+
+        from eubi_bridge.qt_gui.pages.inspect_page import InspectPage
+        path = str(tmp_path / f"img_{version}.ome.zarr")
+        pyr = Pyramid().from_arrays(
+            [np.zeros((2, 6, 48, 64), dtype="u2")], axis_order="czyx", version=version,
+            unit_list=[None, "micrometer", "micrometer", "micrometer"],
+            base_scale=[1.0, 0.3, 0.0489, 0.0489])
+        IO().write_pyramid(pyr, path)
+        page = InspectPage()
+        try:
+            sizes = page._read_pixel_sizes(path)
+        finally:
+            page.deleteLater()
+        assert [(e["axis"], e["value"], e["unit"]) for e in sizes] == [
+            ("c", 1.0, None), ("z", 0.3, "micrometer"),
+            ("y", 0.0489, "micrometer"), ("x", 0.0489, "micrometer")]
+
     def test_writing_changes_the_stored_scale(self, store):
         from eubi_bridge.qt_gui.pages.inspect_page import (
             _load_zattrs, _update_scales_on_disk)
