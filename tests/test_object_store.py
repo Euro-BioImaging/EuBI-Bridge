@@ -1,7 +1,8 @@
 """Object-store listing and existence checks through obstore (Workplan DEP4).
 
-The GUI's S3 browser (file_service.list_s3) and the output guard
-(output_store.store_exists) used s3fs; both now use obstore, the S3 client
+The GUI's S3 browser (file_service.list_s3), the Inspect page's metadata reader
+(inspect_page._read_store_json) and the output guard (output_store.store_exists)
+used s3fs; all three now use obstore, the S3 client
 ome_zarr_pyramid and dyna-zarr already use. A moto server stands in for an
 S3-compatible endpoint, reached as http://127.0.0.1:<port>/<bucket>/<key>, the
 https://host/bucket/key form eubi-bridge takes, with unsigned requests.
@@ -35,6 +36,8 @@ def endpoint():
                 "images/folder/note.txt",
                 "images/z.tif"):
         s3.put_object(Bucket=BUCKET, Key=key, Body=b"{}", ACL="public-read")
+    s3.put_object(Bucket=BUCKET, Key="plain/c.ome.zarr/zarr.json", ACL="public-read",
+                  Body=b'{"zarr_format": 3, "attributes": {"ome": {"version": "0.5"}}}')
     yield url
     server.stop()
 
@@ -88,6 +91,17 @@ def test_list_s3(endpoint):
 
     paged = list_s3(f"{endpoint}/{BUCKET}/images", page=1, page_size=3)
     assert [i["name"] for i in paged["items"]] == ["z.tif"]
+
+
+def test_inspect_reads_remote_metadata(endpoint):
+    pytest.importorskip("PyQt6.QtWidgets", reason="the Inspect page is a Qt page")
+    from eubi_bridge.qt_gui.pages.inspect_page import _read_store_json
+
+    store = f"{endpoint}/{BUCKET}/plain/c.ome.zarr"
+    assert _read_store_json(store, "zarr.json")["attributes"]["ome"]["version"] == "0.5"
+    assert _read_store_json(store + "/", "zarr.json") is not None
+    assert _read_store_json(store, ".zattrs") is None                    # not there
+    assert _read_store_json(f"{endpoint}/no-such-bucket/c.zarr", "zarr.json") is None
 
 
 def test_list_s3_errors_are_reported(endpoint):
