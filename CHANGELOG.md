@@ -41,6 +41,7 @@
   v3 array without compression shows "none" (before, "unknown"). A store on S3 or HTTP
   is still read through ome-zarr-pyramid, and the classic viewer still draws through
   it. Saving pixel sizes and channels is unchanged (Workplan MG2 moves it).
+  microgate-rs (0.0.x) is a new dependency of eubi-bridge and eubi-bridge-lite.
 - **Zarr v3 shards are sized automatically, about 1 GB each** (`--auto_shard`,
   `--target_shard_mb`, default `True` and 1024): a shard takes as many whole chunks
   along z, y and x as make about `target_shard_mb` of uncompressed data, its edges as
