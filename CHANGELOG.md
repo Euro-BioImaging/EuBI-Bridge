@@ -50,6 +50,19 @@
   pandas typed it (tests compare both). `to_zarr` still takes a pandas DataFrame as
   `input_path` where pandas is installed. An `.xlsx` table still needs openpyxl, and an
   `.xls` one xlrd, as before; a missing one is now named with its pip line.
+- **eubi-bridge-lite no longer installs imagecodecs** (Workplan DEP3): it requires
+  `micro-reader>=0.4.2,<0.6` instead of `micro-reader[codecs]`. micro-reader decodes every
+  compression it reads with its own decoders (micro-reader-codecs, a dependency of
+  micro-reader), and used them before whenever they were installed, so no pixel and no
+  speed changes: on all 320 sample datasets (1,906 images) micro-reader reads the same
+  pixels with and without imagecodecs. Saves about 80 MB installed on Linux (46 MB on
+  Windows). imagecodecs is still needed for a few TIFF compressions micro-reader leaves
+  to tifffile (CCITT fax, old-style JPEG, JPEG XR or LERC inside a TIFF, ...; none in the
+  samples) and for the older TIFF reader (`pixel_reader='standard'`) on LZW or JPEG
+  TIFFs: the new `codecs` extra brings it back (`pip install "eubi-bridge-lite[codecs]"`,
+  or `pip install imagecodecs`). The full eubi-bridge gets it anyway, through bfio and
+  the bioio TIFF readers. micro-reader 0.4.2 is the new floor: its micro-reader-codecs
+  (0.0.3 on) decodes JPEG XR itself.
 - **One S3 client: obstore, not s3fs** (Workplan DEP4): the GUI's bucket browser, the
   Inspect page's reading of a remote store's metadata and the check for an existing
   output on object storage go through obstore, which
@@ -112,6 +125,13 @@
   0.2.0 (the current pin), nothing changes: dyna only warned there.
 
 ### Fixed
+- **A codec the install lacks stops the file at its first output again**: since
+  micro-reader 0.4.2 says "... needs a decoder that is not installed" (and, for a TIFF
+  compression it leaves to tifffile, "... is decoded by imagecodecs, which is not
+  installed"), eubi-bridge did not recognise the message: every output of such a file
+  was tried and failed the same way. Both wordings are recognised now. The older
+  TIFF reader (`pixel_reader='standard'`) says it in one line when the file is opened,
+  with the fix, instead of tifffile's error from inside every read.
 - **LIF on the standard reader: right planes in tile scans over time**: the full install
   now uses bioio-lif 2 or later (`>=2.0.1,<4`), which reads through liffile; readlif is
   no longer installed. bioio-lif 1.1.0 (readlif 0.6.5) mixed up tiles and time points:
