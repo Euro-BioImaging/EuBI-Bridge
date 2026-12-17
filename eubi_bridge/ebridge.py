@@ -80,16 +80,15 @@ def _normalise_row_overrides(overrides: dict) -> dict:
 def _row_metadata_readers(input_path, default: str, force_default: bool) -> tuple:
     """The metadata readers a conversion will use, and whether any forces
     Bio-Formats: the configured ones for a plain input; for a conversion
-    table (a DataFrame, or a .csv / .tsv / .txt / .xls / .xlsx file), each
+    table (in memory, or a .csv / .tsv / .txt / .xls / .xlsx file), each
     row's own -- a blank cell means the configured value."""
-    import pandas as pd
+    from eubi_bridge.utils.table import as_table, is_table_object, read_table
     df = None
-    if isinstance(input_path, pd.DataFrame):
-        df = input_path
+    if is_table_object(input_path):
+        df = as_table(input_path)
     elif isinstance(input_path, str) and is_table_path(input_path):
         try:
-            df = (pd.read_excel(input_path) if input_path.endswith((".xls", ".xlsx"))
-                  else pd.read_csv(input_path))
+            df = read_table(input_path)
         except Exception:                       # noqa: BLE001 - read again (and fail) later
             df = None
     if df is None or df.empty:
@@ -98,12 +97,12 @@ def _row_metadata_readers(input_path, default: str, force_default: bool) -> tupl
     def given(value) -> bool:
         return value is not None and value == value and str(value).strip() != ""
 
-    readers = ({str(v) if given(v) else default for v in df["metadata_reader"]}
+    readers = ({str(v) if given(v) else default for v in df.column("metadata_reader")}
                if "metadata_reader" in df else {default})
     force = bool(force_default)
     if "force_bioformats" in df:
         force = any((str(v).strip().lower() in ("true", "1")) if given(v) else force_default
-                    for v in df["force_bioformats"])
+                    for v in df.column("force_bioformats"))
     return readers, force
 
 
@@ -160,19 +159,21 @@ def _output_places(df, output_path, roots, keep_folder_structure: bool) -> tuple
     per folder: mirrored folders keep their own names apart). A set or plate is named
     after its dataset's own name (``dataset_names``, Workplan E29) unless another input of
     its folder shares it."""
+    from eubi_bridge.utils.table import as_table
+    df = as_table(df)
     from eubi_bridge.utils.path_utils import (dataset_names, disambiguate_output_names,
                                               mirrored_output, per_image_inputs)
     if keep_folder_structure and roots:
-        df = df.copy()
-        outs = df['output_path'] if 'output_path' in df.columns else [None] * len(df)
-        df['output_path'] = [mirrored_output(ip, roots, op or output_path) or op or output_path
-                             for ip, op in zip(df['input_path'], outs)]
-    folders = (df['output_path'].tolist() if 'output_path' in df.columns
+        outs = df.column('output_path') if 'output_path' in df.columns else [None] * len(df)
+        df = df.with_column('output_path', [
+            mirrored_output(ip, roots, op or output_path) or op or output_path
+            for ip, op in zip(df.column('input_path'), outs)])
+    folders = (df.column('output_path') if 'output_path' in df.columns
                else [output_path] * len(df))
     per_image = per_image_inputs(df)
     names = {}
     for folder in dict.fromkeys(str(f) for f in folders):
-        members = [str(p) for p, f in zip(df['input_path'], folders) if str(f) == folder]
+        members = [str(p) for p, f in zip(df.column('input_path'), folders) if str(f) == folder]
         # a set or plate named in its metadata takes that name (Workplan E29: Viventis
         # batches all name their companion ome-tiff.companion.ome); inputs of one folder
         # sharing it (two measurements of one plate) keep the names they had
@@ -186,11 +187,13 @@ def _output_places(df, output_path, roots, keep_folder_structure: bool) -> tuple
 def _refused_group_listing(group_id, rows, reason: str, columns=None) -> str:
     """One refused aggregative group of a conversion table: why, then each of its table
     rows by its number (1 = the first row under the header, as the GUI's batch table
-    counts) and its table index (0-based, pandas'), and every cell the table gives
+    counts) and its table index (0-based), and every cell the table gives
     (*columns*, the table's own; blank cells are left out)."""
+    from eubi_bridge.utils.table import as_table
+    rows = as_table(rows)
     lines = [f"Group {group_id}: {reason}"]
-    for index, row in rows.iterrows():
-        cells = {k: v for k, v in row.to_dict().items()
+    for index, row in rows.items():
+        cells = {k: v for k, v in row.items()
                  if (columns is None or k in columns) and v is not None and v == v
                  and str(v).strip() != ""}
         path = cells.pop("input_path", "")
@@ -219,7 +222,7 @@ def _report_refused_groups(refused: list, n_groups: int, failure=None, columns=N
 # Heavy imports are deferred — config commands don't need zarr/dask/JVM.
 def _ensure_heavy_imports():
     """Lazy-load heavy modules only when needed for actual conversions."""
-    global np, psutil, s3fs, zarr, run_updates, _heavy_imported
+    global np, psutil, zarr, run_updates, _heavy_imported
     if _heavy_imported:
         return
     from eubi_bridge.utils.optional_deps import is_installed
@@ -230,7 +233,6 @@ def _ensure_heavy_imports():
         scyjava.config.jgo_disabled = True
     import numpy as np
     import psutil
-    import s3fs
     import zarr
     warnings.filterwarnings(
         "ignore",
@@ -1579,8 +1581,8 @@ class ConversionManager:
             # Without a global output path, every row must carry its own, which
             # only a conversion table can express: a file on disk, or one handed
             # over directly (the GUI batch queue runs without writing a CSV).
-            import pandas as pd
-            if not (isinstance(input_path, pd.DataFrame)
+            from eubi_bridge.utils.table import is_table_object
+            if not (is_table_object(input_path)
                     or (isinstance(input_path, str)
                         and is_table_path(input_path))):
                 from eubi_bridge.utils.errors import InputError
@@ -1675,11 +1677,11 @@ class ConversionManager:
         merged = {**cluster_p, **readers_p, **conversion_p, **downscale_p,
                   **metadata_p}
         extra  = {k: v for k, v in kwargs.items() if k not in merged}
-        import pandas as _pd
-        if isinstance(input_path, _pd.DataFrame):
+        from eubi_bridge.utils.table import is_table_object
+        if is_table_object(input_path):
             # An already-built table: take_filepaths uses it as-is, so there is
             # no path here to normalise.
-            _input: Union[str, list, _pd.DataFrame] = input_path
+            _input = input_path
         elif isinstance(input_path, tuple):
             _input = list(input_path)
         elif isinstance(input_path, list):
@@ -1701,9 +1703,8 @@ class ConversionManager:
         # else (a directory, a glob, a file list) still picks one mode globally.
         from eubi_bridge.utils.path_utils import (
             AGGREGATIVE_GROUP_COLUMN, partition_by_group, take_filepaths)
-        import pandas as _pd
 
-        _is_table = isinstance(_input, _pd.DataFrame) or (
+        _is_table = is_table_object(_input) or (
             isinstance(_input, str) and is_table_path(_input))
         _mixed_table = False
         if _is_table:
@@ -1782,8 +1783,7 @@ class ConversionManager:
             df, unique_names = _output_places(df, output_path, roots, keep_folder_structure)
 
             jobs = []
-            for _, row in df.iterrows():
-                row_dict = row.to_dict()
+            for row_dict in df.records():
                 ip  = row_dict.pop('input_path')
                 op  = row_dict.pop('output_path', None) or output_path
                 # Drop NaN/None CSV cells so they don't shadow global values
@@ -1850,8 +1850,7 @@ class ConversionManager:
             unary_rows = group_input_rows(unary_rows)
             unary_rows, unique_names = _output_places(unary_rows, output_path, roots,
                                                       keep_folder_structure)
-            for _, row in unary_rows.iterrows():
-                row_dict = row.to_dict()
+            for row_dict in unary_rows.records():
                 inp = row_dict.pop("input_path")
                 out = row_dict.pop("output_path", None) or output_path
                 unary_jobs.append(ConversionJob.from_kwargs(
@@ -1868,8 +1867,8 @@ class ConversionManager:
         refused_groups = []                   # (group id, its rows, reason)
         rows_of = {}
         for group_id, group_rows in groups:
-            first = group_rows.iloc[0].to_dict()
-            paths = [str(path) for path in group_rows["input_path"].tolist()]
+            first = group_rows.first()
+            paths = [str(path) for path in group_rows.column("input_path")]
             out = first.get("output_path") or output_path
             # Concatenation settings describe the group as a whole, so they are
             # resolved across all of its rows and a disagreement is refused.
@@ -2004,7 +2003,7 @@ class ConversionManager:
             includes=includes, excludes=excludes,
             **merged, **extra,
         )
-        filepaths = df.input_path.to_numpy().tolist()
+        filepaths = df.column('input_path')
 
         eff_tags = [concat_p['time_tag'], concat_p['channel_tag'],
                     concat_p['z_tag'], concat_p['y_tag'], concat_p['x_tag']]
@@ -2129,8 +2128,8 @@ class MetadataManager:
         df = None
         try:
             df = take_filepaths(input_path, **kwargs)
-            all_zarr   = all(p.endswith('.zarr') for p in df['input_path'])
-            zarr_paths = df['input_path'].tolist() if all_zarr else None
+            all_zarr   = all(p.endswith('.zarr') for p in df.column('input_path'))
+            zarr_paths = df.column('input_path') if all_zarr else None
         except (ValueError, KeyError):
             all_zarr, zarr_paths = False, None
 
@@ -2162,7 +2161,7 @@ class MetadataManager:
                 'metadata_reader': metadata_reader,
                 'series': series,
                 'use_threading': True,
-                'max_processes': min(16, max(8, len(df['input_path']) if df is not None else 8)),
+                'max_processes': min(16, max(8, len(df) if df is not None else 8)),
             }
             extra = {k: v for k, v in kwargs.items() if k not in combined}
             from eubi_bridge.conversion.dispatcher import run_metadata_collection_from_filepaths

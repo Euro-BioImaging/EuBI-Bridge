@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
 import numpy as np
-import pandas as pd
+from eubi_bridge.utils.table import Table, TableFormatError, as_table, is_na, is_table_object, read_table
 
 from eubi_bridge.utils.errors import InputError
 from eubi_bridge.utils.logging_config import get_logger
@@ -372,11 +372,12 @@ def resolve_group_concat_params(group_id, group_df, defaults: dict) -> dict:
     A blank cell inherits *defaults*, which keeps a table that sets nothing
     behaving exactly as it did before the columns existed.
     """
+    group_df = as_table(group_df)
     resolved = dict(defaults)
     for key in PER_GROUP_CONCAT_KEYS:
         if key not in group_df.columns:
             continue
-        present = [v for v in group_df[key].tolist() if not is_blank_cell(v)]
+        present = [v for v in group_df.column(key) if not is_blank_cell(v)]
         if not present:
             continue
         distinct = list(dict.fromkeys(str(v) for v in present))
@@ -424,12 +425,13 @@ def resolve_group_ranges(group_id, group_df, defaults: dict) -> None:
     (decision E-11), so each range must be the same on every row; a blank cell is the
     run's own value (*defaults*). A disagreement is a ValueError naming the group, the
     range and the values, as for the concatenation settings."""
+    group_df = as_table(group_df)
     for key in RANGE_KEYS:
         if key not in group_df.columns:
             continue
         default = defaults.get(key)
         found = []
-        for cell in group_df[key].tolist():
+        for cell in group_df.column(key):
             value = range_value(default if is_blank_cell(cell) else cell, key)
             if value not in found:
                 found.append(value)
@@ -441,7 +443,7 @@ def resolve_group_ranges(group_id, group_df, defaults: dict) -> None:
                 f"row of the group must give the same range.")
 
 
-def concat_without_group_problems(df: pd.DataFrame,
+def concat_without_group_problems(df: Table,
                                   defaults: dict | None = None) -> list:
     """Report rows that ask to concatenate but say nothing to concatenate with.
 
@@ -459,16 +461,17 @@ def concat_without_group_problems(df: pd.DataFrame,
     *defaults* are the run-wide settings a blank cell inherits, so axes given
     once on the command line are caught as readily as axes written per row.
     """
+    df = as_table(df)
     defaults = defaults or {}
     default_axes = not is_blank_cell(defaults.get("concatenation_axes"))
 
     if AGGREGATIVE_GROUP_COLUMN not in df.columns:
         groups = [None] * len(df)
     else:
-        groups = df[AGGREGATIVE_GROUP_COLUMN].tolist()
+        groups = df.column(AGGREGATIVE_GROUP_COLUMN)
 
     if "concatenation_axes" in df.columns:
-        axes = df["concatenation_axes"].tolist()
+        axes = df.column("concatenation_axes")
     else:
         axes = [None] * len(df)
 
@@ -509,7 +512,7 @@ def concat_without_group_problems(df: pd.DataFrame,
     return problems
 
 
-def partition_by_group(df: pd.DataFrame):
+def partition_by_group(df: Table):
     """Split a conversion table into unary rows and aggregative groups.
 
     Returns ``(unary_df, groups)`` where *groups* is a list of
@@ -521,17 +524,18 @@ def partition_by_group(df: pd.DataFrame):
     sharing a value are concatenated together, so the column decides membership
     explicitly rather than the tags having to be re-derived at run time.
     """
+    df = as_table(df)
     if AGGREGATIVE_GROUP_COLUMN not in df.columns:
         return df, []
 
-    blank = df[AGGREGATIVE_GROUP_COLUMN].map(is_blank_cell)
-    unary = df[blank]
+    cells = df.column(AGGREGATIVE_GROUP_COLUMN)
+    blank = [is_blank_cell(c) for c in cells]
+    unary = df.select(blank)
 
     groups = []
-    grouped = df[~blank]
-    for group_id in grouped[AGGREGATIVE_GROUP_COLUMN].drop_duplicates():
-        groups.append((group_id,
-                       grouped[grouped[AGGREGATIVE_GROUP_COLUMN] == group_id]))
+    for group_id in dict.fromkeys(c for c, b in zip(cells, blank) if not b):
+        groups.append((group_id, df.select([c == group_id and not b
+                                            for c, b in zip(cells, blank)])))
     return unary, groups
 
 
@@ -707,11 +711,13 @@ def group_inputs(input_paths: List[str]) -> List[str]:
     return list(dict.fromkeys(m for m in input_mains(input_paths) if m is not None))
 
 
-def per_image_inputs(df: pd.DataFrame) -> List[str]:
+def per_image_inputs(df: Table) -> List[str]:
     """The inputs of a conversion table whose ``as_plate`` is off (written per image)."""
+    df = as_table(df)
     if 'as_plate' not in df.columns:
         return []
-    return [str(p) for p, v in zip(df['input_path'], df['as_plate']) if _plate_off(v)]
+    return [str(p) for p, v in zip(df.column('input_path'), df.column('as_plate'))
+            if _plate_off(v)]
 
 
 def _plate_off(value) -> bool:
@@ -724,15 +730,25 @@ def _plate_off(value) -> bool:
     return value is False or value == 0
 
 
-def group_input_rows(df: pd.DataFrame) -> pd.DataFrame:
+def _repeated(keys: list) -> list:
+    """For each key, whether an earlier one equals it (pandas' ``duplicated``)."""
+    seen, out = set(), []
+    for key in keys:
+        out.append(key in seen)
+        seen.add(key)
+    return out
+
+
+def group_input_rows(df: Table) -> Table:
     """A conversion table (one row per input) with each row's ``input_path`` as the file
     to convert (``input_mains``): rows standing for no image are dropped, and a plate
     named by several rows is converted once, with the first of them. Rows with
     ``as_plate`` off are grouped without plates: the files of a set that is a plate
     only as a plate (a NIS-Elements well-plate run, one ND2 per well) stay inputs of
     their own, each written per image."""
-    paths = [str(p) for p in df['input_path'].tolist()]
-    off = ([_plate_off(v) for v in df['as_plate'].tolist()] if 'as_plate' in df.columns
+    df = as_table(df)
+    paths = [str(p) for p in df.column('input_path')]
+    off = ([_plate_off(v) for v in df.column('as_plate')] if 'as_plate' in df.columns
            else [False] * len(paths))
     if not any(off):
         mains = input_mains(paths)
@@ -742,28 +758,25 @@ def group_input_rows(df: pd.DataFrame) -> pd.DataFrame:
         found = {False: iter(input_mains(on_paths) if on_paths else []),
                  True: iter(input_mains(off_paths, plates=False))}
         mains = [next(found[o]) for o in off]
-    given = pd.Series([os.path.normcase(os.path.abspath(p)) for p in paths], index=df.index)
-    df = df.assign(input_path=mains)
-    df = df[df['input_path'].notna()]
-    given = given[df.index]
+    given = [os.path.normcase(os.path.abspath(p)) for p in paths]
+    stands = [not is_na(m) for m in mains]
+    df = df.with_column('input_path', mains).select(stands)
+    given = [g for g, s in zip(given, stands) if s]
     # a row is what it writes: one input to two outputs, or two series of it, are two
     # conversions. Spellings of a path differ between a row and a plate's main file
-    written = pd.DataFrame({'input_path': [os.path.normcase(os.path.abspath(p))
-                                           for p in df['input_path']]})
-    for column in WHAT_A_ROW_WRITES:
-        if column in df.columns:
-            written[column] = [_cell(value) for value in df[column]]
-    twice = written.duplicated().to_numpy()
-    if not twice.any() and mains == paths:
+    present = [c for c in WHAT_A_ROW_WRITES if c in df.columns]
+    written = [(os.path.normcase(os.path.abspath(row['input_path'])),
+                *(_cell(row[c]) for c in present)) for row in df.records()]
+    twice = _repeated(written)
+    if not any(twice) and mains == paths:
         return df
     # said only of an input named twice: the files of one plate (a folder's, or listed)
     # all stand for its index, which is no choice made twice (tenth review N-04)
-    written['given'] = given.to_numpy()
-    named_twice = written.duplicated().to_numpy()
-    for path in dict.fromkeys(df.loc[named_twice, 'input_path']):
+    named_twice = _repeated([w + (g,) for w, g in zip(written, given)])
+    for path in dict.fromkeys(p for p, n in zip(df.column('input_path'), named_twice) if n):
         logger.warning(f"{path}: chosen more than once for one output; converted once (with "
                        f"the first row's settings)")
-    df = df[~twice].reset_index(drop=True)
+    df = df.select([not t for t in twice]).renumbered()
     if not len(df):
         # the user's input, not a program error: one line (review cycle 1, N-04)
         folder = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths]) \
@@ -1282,16 +1295,17 @@ def folder_inputs(input_path) -> list:
             if isinstance(p, (str, os.PathLike)) and _is_input_folder(p)]
 
 
-def expand_folder_rows(df: pd.DataFrame, includes=None, excludes=None,
+def expand_folder_rows(df: Table, includes=None, excludes=None,
                        output_path=None) -> tuple:
     """``(table, roots)``: each row whose ``input_path`` is a folder of inputs (a checked
     folder in the GUI, a folder in a list or a batch row) replaced by one row per file
     below it (``take_filepaths_from_path``, with the row's other cells), and the folders
     so expanded. Rows naming files or stores are kept as they are."""
+    df = as_table(df)
     if 'input_path' not in df.columns:
         return df, []
     rows, roots = [], []
-    for row in df.to_dict('records'):
+    for row in df.records():
         path = row.get('input_path')
         if path is None or not _is_input_folder(path):
             rows.append(row)
@@ -1304,7 +1318,7 @@ def expand_folder_rows(df: pd.DataFrame, includes=None, excludes=None,
             rows.append({**row, 'input_path': file_path})
     if not roots:
         return df, []
-    return pd.DataFrame(rows, columns=list(df.columns)), roots
+    return Table(rows, df.columns, attrs=df.attrs), roots
 
 
 def mirrored_output(input_path, roots, output_path) -> Optional[str]:
@@ -1447,12 +1461,12 @@ def take_filepaths_from_path(
 
 def _blank_cell(value) -> bool:
     """True for an empty table cell (None, NaN, NA, '')."""
-    if value is None or value is pd.NA or (isinstance(value, str) and not value.strip()):
-        return True
-    return isinstance(value, float) and value != value
+    if isinstance(value, str):
+        return not value.strip()
+    return is_na(value)
 
 
-def _renamed_columns(df: pd.DataFrame) -> pd.DataFrame:
+def _renamed_columns(df: Table) -> Table:
     """*df* with the old names of renamed settings (a ``scene_index`` column of a
     0.2.x table) under their new names, warned about as ``rename_settings`` warns,
     before the global values fill in the columns the table lacks: else the global
@@ -1465,25 +1479,26 @@ def _renamed_columns(df: pd.DataFrame) -> pd.DataFrame:
     for old, new in RENAMED_INDEX_SETTINGS.items():
         if old not in df.columns or new not in df.columns:
             continue
-        df = df.copy()
-        df[new] = df[new].astype(object)
-        for i in df.index:
-            scene, series = df.at[i, old], df.at[i, new]
+        merged = []
+        for i, row in df.items():
+            scene, series = row[old], row[new]
             if _blank_cell(scene):
+                merged.append(series)
                 continue
             if _blank_cell(series):
-                df.at[i, new] = scene
+                merged.append(scene)
             else:
-                name = df.at[i, "input_path"] if "input_path" in df.columns else i
+                name = row["input_path"] if "input_path" in df.columns else i
                 resolve_index_pair(scene, series,
                                    where=f"conversion table row {i} ({name}): ")
-        df = df.drop(columns=[old])
+                merged.append(series)
+        df = df.with_column(new, merged).without([old])
     kept = rename_settings({c: c for c in df.columns})      # {name now: column}
     if len(kept) == len(df.columns) and all(k == c for k, c in kept.items()):
         return df
     dropped = [c for c in df.columns if c not in kept.values()]
-    return df.drop(columns=dropped).rename(
-        columns={column: name for name, column in kept.items() if name != column})
+    return df.without(dropped).renamed(
+        {column: name for name, column in kept.items() if name != column})
 
 
 def is_apple_double(path) -> bool:
@@ -1492,8 +1507,8 @@ def is_apple_double(path) -> bool:
     return os.path.basename(str(path)).startswith("._")
 
 
-def _apply_table_filters_and_defaults(df: pd.DataFrame,
-                                      global_kwargs: dict) -> pd.DataFrame:
+def _apply_table_filters_and_defaults(df: Table,
+                                      global_kwargs: dict) -> Table:
     """Apply include/exclude filters and global column defaults to *df*.
 
     Shared by every branch of :func:`take_filepaths` so a pattern behaves
@@ -1514,7 +1529,7 @@ def _apply_table_filters_and_defaults(df: pd.DataFrame,
             return False
         return True
 
-    df = df[df.apply(_keep, axis=1)]
+    df = df.select([_keep(row) for row in df.records()])
 
     # the table's own columns, before the run-wide values fill the others in: what a
     # refused group's rows are listed with at the end of a run
@@ -1524,33 +1539,31 @@ def _apply_table_filters_and_defaults(df: pd.DataFrame,
     # a per-row override always wins over the run-wide setting.
     for k, v in global_kwargs.items():
         if k not in df.columns:
-            if hasattr(v, '__len__') and not isinstance(v, str):
-                df[k] = [v for _ in range(len(df))]
-            else:
-                df[k] = v
+            # one value for every row (a list or tuple setting is one value, too)
+            df = df.with_column(k, [v for _ in range(len(df))])
 
     if 'output_path' in df.columns:
         # a local output as the folder it names, without "..": TensorStore refuses
         # "out/../o" (review cycle 1, N-20: the command line's output was fixed, a table
         # row's was not); an object-store URL stays as it is
         from eubi_bridge.core.output_store import _is_remote_path
-        df = df.assign(output_path=[
+        df = df.with_column('output_path', [
             os.path.abspath(str(p)) if not is_blank_cell(p) and not _is_remote_path(str(p))
-            else p for p in df['output_path']])
+            else p for p in df.column('output_path')])
     df.attrs['table_columns'] = table_columns
     return df
 
 
 def take_filepaths(
-    input_path: Union[str, os.PathLike, list, tuple, pd.DataFrame],
+    input_path: Union[str, os.PathLike, list, tuple, Table],
     **global_kwargs,
-) -> pd.DataFrame:
-    """Load file paths into a DataFrame, from directory, files, CSV/Excel table,
+) -> Table:
+    """Load file paths into a Table, from directory, files, CSV/Excel table,
     an explicit list of paths (e.g. from GUI multi-select), or a ready-made
     table.
 
     Handles multiple input types:
-    - DataFrame: an already-built conversion table, used as-is
+    - Table (or a pandas DataFrame): an already-built conversion table, used as-is
     - List/tuple of paths: Used directly, no globbing or filtering applied
     - Directory path: Finds all files
     - File glob pattern: Matches files
@@ -1558,11 +1571,11 @@ def take_filepaths(
 
     Args:
         input_path: Directory, file, glob pattern, table path, list/tuple of
-                    explicit file paths, or a DataFrame of rows
+                    explicit file paths, or a Table of rows
         **global_kwargs: Include/exclude filters, column defaults
 
     Returns:
-        DataFrame with 'input_path' column and any additional columns from kwargs
+        Table with 'input_path' column and any additional columns from kwargs
 
     Raises:
         ValueError: If input is invalid or no paths found
@@ -1573,19 +1586,18 @@ def take_filepaths(
     # them straight through, instead of writing a CSV purely so this function
     # can read it back.  Filtering and column defaults below still apply, so the
     # rows behave exactly as if they had come from a file.
-    if isinstance(input_path, pd.DataFrame):
-        df = input_path.copy()
+    if is_table_object(input_path):
+        # missing cells (a DataFrame's NaN) are None, as in the CSV branch, so that
+        # configuration defaults (which expect None, not NaN) take effect
+        df = as_table(input_path).copy()
         if "filepath" in df.columns and "input_path" not in df.columns:
-            df = df.rename(columns={"filepath": "input_path"})
+            df = df.renamed({"filepath": "input_path"})
         if "input_path" not in df.columns:
             raise ValueError(
-                "A DataFrame input must have an 'input_path' or 'filepath' "
+                "A table input must have an 'input_path' or 'filepath' "
                 "column.")
         if df.empty:
             raise ValueError("Empty conversion table provided.")
-        # Match the CSV branch: NaN cells become None so that configuration
-        # defaults (which expect None, not NaN) take effect.
-        df = df.astype(object).where(pd.notna(df), None)
         return _apply_table_filters_and_defaults(df, global_kwargs)
 
     # Normalize include/exclude parameters
@@ -1622,31 +1634,27 @@ def take_filepaths(
             raise ValueError("Empty list of input paths provided." if not given else
                              f"The {len(given)} input path(s) are all macOS ._ stub files, "
                              f"which hold no image: {given[:3]}")
-        df = pd.DataFrame({'input_path': fps})
+        df = Table([{'input_path': p} for p in fps], ['input_path'])
         output_path = global_kwargs.get('output_path', None)
         if output_path is not None:
-            df['output_path'] = str(output_path)
-        # Propagate any extra kwargs as DataFrame columns (mirrors table-input behaviour)
+            df = df.with_column('output_path', str(output_path))
+        # Propagate any extra kwargs as table columns (mirrors table-input behaviour)
         for k, v in global_kwargs.items():
             if k not in ('output_path', 'includes', 'excludes') and k not in df.columns:
-                if hasattr(v, '__len__') and not isinstance(v, str):
-                    df[k] = [v for _ in range(len(df))]
-                else:
-                    df[k] = v
+                df = df.with_column(k, [v for _ in range(len(df))])
         # includes / excludes as for a folder or a table (review cycle 2, R2-10: a list
         # converted every file it named)
         includes, excludes = global_kwargs.get('includes'), global_kwargs.get('excludes')
         if includes is not None or excludes is not None:
             dropped = [e for e in ([excludes] if isinstance(excludes, str) else excludes or [])
                        if e]
-            kept = df['input_path'].map(
-                lambda p: _matches_any(p, includes)
-                and not any(pattern_matches(p, e) for e in dropped))
-            if not kept.any():
+            kept = [_matches_any(p, includes) and not any(pattern_matches(p, e) for e in dropped)
+                    for p in df.column('input_path')]
+            if not any(kept):
                 raise InputError(f"None of the {len(df)} listed input path(s) is left by "
                                  f"--includes {includes} / --excludes {excludes}: "
                                  f"{', '.join(os.path.basename(p) for p in fps[:5])}")
-            df = df[kept].reset_index(drop=True)
+            df = df.select(kept).renumbered()
         return df
 
     # Handle different input types
@@ -1659,49 +1667,35 @@ def take_filepaths(
         
         if input_path.endswith((".csv", ".tsv", ".txt")):
             try:
-                df = pd.read_csv(input_path)
-            except (pd.errors.ParserError, UnicodeDecodeError) as exc:
+                df = read_table(input_path)
+            except (TableFormatError, UnicodeDecodeError) as exc:
                 raise InputError(f"{input_path} is neither an image file nor a conversion "
                                  f"table: {exc}") from exc
         elif input_path.endswith((".xls", ".xlsx")):
-            df = pd.read_excel(input_path)
+            df = read_table(input_path)
         else:
             raise ValueError("Unsupported file format. Use .csv or .xlsx")
         
-        # Convert NaN values to None so they don't interfere with parameter handling
-        # Empty CSV cells and various NA placeholders become NaN from pandas, but configuration 
-        # defaults are designed to handle None values, not NaN
-        # Pandas automatically recognizes these as NA/null:
-        #   - Empty string (default)
-        #   - 'N/A', 'n/a', 'NA', 'nan', 'NaN', '-NaN', '-nan'
-        #   - 'NULL', 'null'
-        #   - '#N/A', '#NA' (Excel errors)
-        #   - '<NA>', '<na>' (Pandas markers)
-        #   - Excel infinity variants ('-1.#IND', '1.#IND', etc.)
-        # First convert to object dtype, then replace NaN with None
-        df = df.astype(object).where(pd.notna(df), None)
+        # Missing cells (empty, 'NA', 'N/A', 'nan', 'NULL', '#N/A', ... as pandas counted
+        # them) are None already (read_table), so configuration defaults take effect.
         
         # Resolve relative paths in input_path column to be relative to CSV directory
         # This ensures CSV files are portable - paths are always relative to the CSV location
-        if 'input_path' in df.columns:
-            df['input_path'] = df['input_path'].apply(
-                lambda path: os.path.join(csv_dir, path) if path and not os.path.isabs(path) else path
-            )
-        
-        # Also resolve relative output_path if present
-        if 'output_path' in df.columns:
-            df['output_path'] = df['output_path'].apply(
-                lambda path: os.path.join(csv_dir, path) if path and not os.path.isabs(path) else path
-            )
+        # (and the same for a relative output_path)
+        for column in ('input_path', 'output_path'):
+            if column in df.columns:
+                df = df.with_column(column, [
+                    os.path.join(csv_dir, path) if path and not os.path.isabs(path) else path
+                    for path in df.column(column)])
     elif os.path.isdir(input_path) or os.path.isfile(input_path) or '*' in input_path:
         filepaths = take_filepaths_from_path(input_path, **global_kwargs)
-        df = pd.DataFrame(filepaths, columns=["input_path"])
+        df = Table([{"input_path": p} for p in filepaths], ["input_path"])
     else:
         raise InputError(f"Invalid input path: {input_path}: no such file or folder")
 
     # Normalize input column name
     if "filepath" in df.columns and "input_path" not in df.columns:
-        df.rename(columns={"filepath": "input_path"}, inplace=True)
+        df = df.renamed({"filepath": "input_path"})
 
     if "input_path" not in df.columns:
         raise InputError(f"Table must include an 'input_path' or 'filepath' column: "

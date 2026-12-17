@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 from typing import Any, Optional
 
-import fsspec
 import numpy as np
 import zarr
 

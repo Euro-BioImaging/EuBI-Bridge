@@ -177,10 +177,11 @@ def _ome_zarr_targets(to_zarr_kwargs: dict, table=None) -> str:
 
     base = (to_zarr_kwargs.get("ome_zarr_version"), to_zarr_kwargs.get("zarr_format", 2),
             to_zarr_kwargs.get("zip_output", "off"))
-    if table is None or not hasattr(table, "to_dict"):
+    from eubi_bridge.utils.table import as_table, is_table_object
+    if table is None or not is_table_object(table):
         return f"Output format: {target(*base)}"
     counts = Counter()
-    for row in table.to_dict("records"):
+    for row in as_table(table).records():
         version, fmt, zip_output = (row.get(k) for k in ("ome_zarr_version", "zarr_format",
                                                          "zip_output"))
         counts[target(base[0] if _blank_cell(version) else version,
@@ -193,8 +194,11 @@ def _ome_zarr_targets(to_zarr_kwargs: dict, table=None) -> str:
 
 def _has_folder_inputs(input_path) -> bool:
     """A local folder among the run's inputs: a ticked folder, in a list or a batch row."""
-    if hasattr(input_path, "to_dict"):
-        paths = [str(p) for p in input_path.get("input_path", []) if p is not None]
+    from eubi_bridge.utils.table import as_table, is_table_object
+    if is_table_object(input_path):
+        table = as_table(input_path)
+        paths = ([str(p) for p in table.column("input_path") if p is not None]
+                 if "input_path" in table.columns else [])
     elif isinstance(input_path, (list, tuple)):
         paths = [str(p) for p in input_path]
     else:
@@ -418,7 +422,8 @@ class ConversionWorker(QThread):
         }
 
         # Emit startup info before spawning
-        if hasattr(input_path, "to_dict"):             # a batch's table, not its repr
+        from eubi_bridge.utils.table import is_table_object
+        if is_table_object(input_path):                # a batch's table, not its repr
             self.log_line.emit(f"Input: a batch of {len(input_path)} row(s)")
         elif isinstance(input_path, list):
             folders = sum(1 for p in input_path if os.path.isdir(str(p)))

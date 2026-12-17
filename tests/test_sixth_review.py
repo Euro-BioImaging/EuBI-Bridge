@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import numpy as np
-import pandas as pd
+from eubi_bridge.utils.table import as_table
 import pytest
 
 from eubi_bridge.conversion import aggregative_path, dispatcher, pyramid_path
@@ -201,7 +201,7 @@ def test_a_new_store_is_written_where_it_goes(tmp_path):
 def test_one_input_to_two_outputs_stays_two_rows(monkeypatch):
     monkeypatch.setattr(path_utils, "input_mains", lambda paths, plates=True: [
         "/plate/index.xml" if p.endswith("plane.tif") else p for p in paths])
-    df = pd.DataFrame({"input_path": ["a.lif", "a.lif", "plane.tif"],
+    df = as_table({"input_path": ["a.lif", "a.lif", "plane.tif"],
                        "output_path": ["o1", "o2", "o3"]})
     assert len(path_utils.group_input_rows(df)) == 3
 
@@ -213,7 +213,7 @@ def test_the_same_row_twice_warns(monkeypatch, caplog):
     # plate; tenth review N-04); the same input named twice: one conversion and a warning
     for given, warns in ((["a.tif", "b.tif"], False), (["a.tif", "a.tif"], True)):
         caplog.clear()
-        df = pd.DataFrame({"input_path": given, "output_path": ["o", "o"]})
+        df = as_table({"input_path": given, "output_path": ["o", "o"]})
         with caplog.at_level(logging.WARNING):
             assert len(path_utils.group_input_rows(df)) == 1
         assert ("more than once" in caplog.text) is warns

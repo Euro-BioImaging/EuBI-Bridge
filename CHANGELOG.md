@@ -42,6 +42,22 @@
   is still read through ome-zarr-pyramid, and the classic viewer still draws through
   it. Saving pixel sizes and channels is unchanged (Workplan MG2 moves it).
   microgate-rs (0.0.x) is a new dependency of eubi-bridge and eubi-bridge-lite.
+- **No pandas** (Workplan DEP5): conversion tables are read and handled without pandas
+  (`eubi_bridge.utils.table`), so pandas (about 73 MB installed) is no longer a dependency
+  of eubi-bridge or eubi-bridge-lite (the full package still gets it through xarray, for
+  the older readers). A table means what it meant: the same cells count
+  as blank (`NA`, `N/A`, `nan`, `NULL`, `#N/A`, ...), and a column is typed as a whole as
+  pandas typed it (tests compare both). `to_zarr` still takes a pandas DataFrame as
+  `input_path` where pandas is installed. An `.xlsx` table still needs openpyxl, and an
+  `.xls` one xlrd, as before; a missing one is now named with its pip line.
+- **One S3 client: obstore, not s3fs** (Workplan DEP4): the GUI's bucket browser, the
+  Inspect page's reading of a remote store's metadata and the check for an existing
+  output on object storage go through obstore, which
+  ome_zarr_pyramid and dyna-zarr already use. s3fs and its stack (botocore, aiobotocore,
+  aiohttp, about 31 MB installed; in eubi-bridge-lite fsspec too) are no longer
+  dependencies of eubi-bridge or eubi-bridge-lite. All three stay anonymous, as before. Browsing a bucket is faster (a page of
+  52 OME-Zarr folders on AWS: 13 s instead of 19-20 s); the top level of an endpoint (no
+  bucket in the path) now reports that a bucket is needed instead of listing buckets.
 - **Zarr v3 shards are sized automatically, about 1 GB each** (`--auto_shard`,
   `--target_shard_mb`, default `True` and 1024): a shard takes as many whole chunks
   along z, y and x as make about `target_shard_mb` of uncompressed data, its edges as
