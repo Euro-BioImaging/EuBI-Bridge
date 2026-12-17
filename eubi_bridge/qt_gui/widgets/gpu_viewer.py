@@ -110,7 +110,8 @@ class GpuZarrViewer(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._path: str | None = None
         self._shown: str | None = None          # what the view opened (a series, a field)
-        self._pyr = None
+        self._facts = None          # what the Inspect page's metadata tab describes
+        self._meta_path = ""
         self._loading = None                     # the store being opened in the background
         self._progress_slot = None
         self._image: dict | None = None
@@ -251,8 +252,9 @@ class GpuZarrViewer(QWidget):
         return self._path
 
     @property
-    def pyr(self):
-        return self._pyr
+    def facts(self):
+        """The facts (eubi_bridge.core.store_facts) of the image the metadata tab describes."""
+        return self._facts
 
     @property
     def is_plate(self) -> bool:
@@ -466,7 +468,7 @@ class GpuZarrViewer(QWidget):
     def _finish_load(self, zarr_path, _keep_tree, node, kind, shown, meta_path, whole,
                      error=None):
         """The rest of `load_dataset`, once the store is open (or failed to)."""
-        from zarr_plane_server import pyramid_cache  # type: ignore (on the page's path)
+        from eubi_bridge.core import store_facts
         if error is not None:
             self.view._changed()
             self.status_changed.emit(f"Error loading: {error}")
@@ -487,16 +489,19 @@ class GpuZarrViewer(QWidget):
             return
         self.view._changed()
         try:
-            pyr = pyramid_cache.get(meta_path)
+            # what the metadata tab describes, read through microgate (MG5)
+            facts = store_facts.read(meta_path)
         except Exception as exc:  # noqa: BLE001
             self.status_changed.emit(f"Viewer: the metadata tab cannot read {meta_path}: {exc}")
-            pyr = None
-        self._path, self._shown, self._pyr, self._kind = zarr_path, shown, pyr, kind
+            facts = None
+        self._path, self._shown, self._facts, self._kind = zarr_path, shown, facts, kind
+        self._meta_path = meta_path
         self._image = image
         paths = [lv["path"] for lv in image["levels"]]
-        if pyr is not None and (kind == "plate" or v.layers[0].get("group")):
+        if facts is not None and (kind == "plate" or v.layers[0].get("group")):
             # the levels the fields have (a plate or a group adds coarser ones)
-            paths = [p for p in paths if p in getattr(pyr, "layers", {})]
+            have = {lv.path for lv in facts.levels}
+            paths = [p for p in paths if p in have]
         self._level_paths = paths
         self._note = ""
         self._fill_channels()
@@ -518,8 +523,8 @@ class GpuZarrViewer(QWidget):
         # read of its own here (a whole plate in view reads every field of it)
         self._view_changed()
         self.status_changed.emit(zarr_path)
-        if pyr is not None:
-            self.dataset_loaded.emit(pyr)
+        if facts is not None:
+            self.dataset_loaded.emit(facts)
         self._frame()
 
     def _fill_channels(self):
@@ -761,14 +766,12 @@ class GpuZarrViewer(QWidget):
         """A transform was saved: the metadata tab reads the image again."""
         self._note = text
         self.status_changed.emit(text)
-        from zarr_plane_server import pyramid_cache  # type: ignore
-        with pyramid_cache._lock:
-            pyramid_cache._cache.pop(self._shown, None)
+        from eubi_bridge.core import store_facts
         try:
-            self._pyr = pyramid_cache.get(self._shown)
+            self._facts = store_facts.read(self._shown)
         except Exception:  # noqa: BLE001
             return
-        self.dataset_loaded.emit(self._pyr)
+        self.dataset_loaded.emit(self._facts)
 
     @_safe
     def _frame(self):

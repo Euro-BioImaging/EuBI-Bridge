@@ -29,6 +29,19 @@
   becomes a regular dependency.
 
 ### Changed
+- **The Inspect page and `show_pixel_meta` read OME-Zarr through microgate** (Workplan
+  MG5, the reading half): the Metadata tab's format, axes, shapes, pixel sizes, units,
+  translations, chunks, shards, data type and compression, and the pixel sizes the
+  Pixel Sizes tab starts from, come from microgate-rs (`eubi_bridge.core.store_facts`)
+  instead of zarr-python and ome-zarr-pyramid's Python, for folders, `.ome.zarr.zip`
+  and `.ozx` zips (a zip whose store is a folder inside it included) and plates (shown
+  by their first field). The values are the same, checked on NGFF 0.4, 0.5 and 0.6
+  stores, both zips, a plate and ten codec set-ups, with two corrections: a Zarr v2
+  zstd store shows the level it stores (before, its parameters were empty), and a Zarr
+  v3 array without compression shows "none" (before, "unknown"). A store on S3 or HTTP
+  is still read through ome-zarr-pyramid, and the classic viewer still draws through
+  it. Saving pixel sizes and channels is unchanged (Workplan MG2 moves it).
+  microgate-rs (0.0.x) is a new dependency of eubi-bridge and eubi-bridge-lite.
 - **No pandas** (Workplan DEP5): conversion tables are read and handled without pandas
   (`eubi_bridge.utils.table`), so pandas (about 73 MB installed) is no longer a dependency
   of eubi-bridge or eubi-bridge-lite (the full package still gets it through xarray, for
