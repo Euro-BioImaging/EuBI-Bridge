@@ -353,13 +353,18 @@ def _join_labels(pyr, group, parts, images, readers):
 
 
 class ReaderCapabilityError(RuntimeError):
-    """The installed reader cannot decode this file at all (a codec it lacks: JPEG XR
-    without imagecodecs), so every output of the file would fail the same way: raised
-    once, for the first output, and the file's other outputs are not tried."""
+    """The installed reader cannot decode this file at all (a codec it lacks: a TIFF
+    compression micro-reader leaves to tifffile, without imagecodecs), so every output of
+    the file would fail the same way: raised once, for the first output, and the file's
+    other outputs are not tried."""
 
 
-#: what micro-reader says when a codec is missing from the install
-CAPABILITY_GAPS = ("[codecs] extra", "native module")
+#: what micro-reader says when a codec is missing from the install: up to 0.4.1 "... needs
+#: micro-reader's native module or the [codecs] extra"; from 0.4.2 "... needs a decoder that
+#: is not installed: pip install ...", and for a TIFF compression it leaves to tifffile
+#: "... is decoded by imagecodecs, which is (are) not installed"
+CAPABILITY_GAPS = ("[codecs] extra", "native module", "a decoder that is not installed",
+                   "imagecodecs, which is not installed", "imagecodecs, which are not installed")
 
 
 def _capability_gap(exc: BaseException) -> bool:

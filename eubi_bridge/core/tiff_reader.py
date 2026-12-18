@@ -537,6 +537,28 @@ class TIFFBioIOReader(ImageReader):
         return None
 
 
+def _require_decoders(path: str, tif) -> None:
+    """Raise MissingCodecError when tifffile needs imagecodecs for a series' compression
+    (LZW, JPEG, JPEG 2000, ...) or predictor (floating point) and it is not installed:
+    eubi-bridge-lite does not install it (Workplan DEP3). Said once, at open, instead of
+    tifffile's ValueError from inside every chunk read. tifffile's own tables decide;
+    any other lookup failure is left to the read, as before."""
+    import tifffile
+    from eubi_bridge.utils.errors import CODECS_FIX, MissingCodecError
+    for series in tif.series:
+        key = series.keyframe
+        for table, value in ((tifffile.TIFF.DECOMPRESSORS, key.compression),
+                             (tifffile.TIFF.PREDICTORS, key.predictor)):
+            try:
+                table[value]
+            except KeyError as exc:
+                said = str(exc.args[0]) if exc.args else str(exc)
+                if "imagecodecs" in said:
+                    raise MissingCodecError(
+                        f"{path}: tifffile cannot decode it here: {said}. "
+                        f"Fix: {CODECS_FIX}") from None
+
+
 def read_tiff_image(input_path: str, aszarr: bool = True, **kwargs) -> ImageReader:
     """
     Read a TIFF or OME-TIFF file.
@@ -562,6 +584,11 @@ def read_tiff_image(input_path: str, aszarr: bool = True, **kwargs) -> ImageRead
         logger.info(f"Reading TIFF with dyna_zarr (high-performance): {input_path}")
         import tifffile
         img = tifffile.TiffFile(input_path)
+        try:
+            _require_decoders(input_path, img)
+        except BaseException:
+            img.close()
+            raise
         return TIFFDynaZarrReader(input_path, img, **kwargs)
     else:
         logger.info(f"Reading TIFF with bioio-tifffile: {input_path}")

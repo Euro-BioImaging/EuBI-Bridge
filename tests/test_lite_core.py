@@ -45,6 +45,9 @@ STANDARD_ONLY = (
     # not in lite since Workplan DEP4 (obstore is eubi's one S3 client); the full
     # package still gets fsspec through the older readers
     "s3fs", "fsspec",
+    # not in lite since Workplan DEP3 (micro-reader decodes with its own codecs; the
+    # codecs extra brings it back); the full package gets it through bfio and bioio
+    "imagecodecs",
 )
 #: where a lite run may try to import the standard stack: eubi-bridge's probes,
 #: and libraries' own optional imports (which they handle themselves)
